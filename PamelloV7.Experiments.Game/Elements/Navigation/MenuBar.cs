@@ -41,7 +41,7 @@ public partial class MenuBar : CompositeDrawable
     private void load() {
         InternalChildren = [
             tabsContainer = new Container { RelativeSizeAxes = Axes.Both },
-            closeButton = new MenuButton(WindowButton.CreateIcon(WindowButtonIcon.Close), close_width)
+            closeButton = new MenuButton(LineIcons.Create(LineIcon.Close), close_width)
             {
                 Anchor = Anchor.TopRight,
                 Origin = Anchor.TopRight,

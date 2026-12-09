@@ -32,6 +32,7 @@ public partial class PlayerControls : CompositeDrawable
 
     private PlayerButton skipButton = null!;
     private PlayerButton pauseButton = null!;
+    private readonly PlayPauseIcon playPauseIcon = new PlayPauseIcon();
 
     public PlayerControls() {
         RelativeSizeAxes = Axes.X;
@@ -59,7 +60,7 @@ public partial class PlayerControls : CompositeDrawable
                     pauseButton = new PlayerButton
                     {
                         Width = 40,
-                        Text = "P",
+                        Icon = playPauseIcon,
                         Action = pauseOrResume,
                     },
                 ],
@@ -95,8 +96,8 @@ public partial class PlayerControls : CompositeDrawable
         skipButton.Enabled.Value = pamello.CurrentSong.Value != null;
         pauseButton.Enabled.Value = player != null;
 
-        // Shows what pressing it will do: P(ause) while playing, R(esume) while paused.
-        pauseButton.Text = player?.IsPaused == true ? "R" : "P";
+        // Shows what pressing it will do: pause while playing, play (resume) while paused.
+        playPauseIcon.ShowPlay.Value = player?.IsPaused == true;
     }
 
     private void skip() => send("PlayerQueueSkip", () => pamello.Client.Commands.PlayerQueueSkip());

@@ -51,7 +51,7 @@ public partial class TitleBar : CompositeDrawable
                 RelativeSizeAxes = Axes.Both,
                 Colour = PlayerColours.Card,
             },
-            pinButton = new WindowButton(WindowButtonIcon.Pin)
+            pinButton = new WindowButton(LineIcon.Pin)
             {
                 Anchor = Anchor.BottomLeft,
                 Origin = Anchor.BottomLeft,
@@ -67,17 +67,17 @@ public partial class TitleBar : CompositeDrawable
                 Direction = FillDirection.Horizontal,
                 Spacing = new Vector2(PADDING),
                 Children = [
-                    new WindowButton(WindowButtonIcon.Minimise)
+                    new WindowButton(LineIcon.Minimise)
                     {
                         Action = () => host.Window.WindowState = WindowState.Minimised,
                     },
-                    maximiseButton = new WindowButton(WindowButtonIcon.Maximise)
+                    maximiseButton = new WindowButton(LineIcon.Maximise)
                     {
                         Action = () => host.Window.WindowState = host.Window.WindowState == WindowState.Maximised
                             ? WindowState.Normal
                             : WindowState.Maximised,
                     },
-                    new WindowButton(WindowButtonIcon.Close)
+                    new WindowButton(LineIcon.Close)
                     {
                         Action = () => host.Exit(),
                     },
@@ -103,7 +103,7 @@ public partial class TitleBar : CompositeDrawable
         // The border strip above us acts as our top padding; buttons sit 6px from the bottom.
         Height = DrawnHeight(WindowChrome.TopBorderHeight, NativeWindow.GetDpiScale(host.Window));
 
-        maximiseButton.Icon = host.Window?.WindowState == WindowState.Maximised ? WindowButtonIcon.Restore : WindowButtonIcon.Maximise;
+        maximiseButton.Icon = host.Window?.WindowState == WindowState.Maximised ? LineIcon.Restore : LineIcon.Maximise;
 
         // Screen space here = the window's client pixels. The caption is the bar between the buttons (minus a gap next to them).
         float gap = PADDING * (ScreenSpaceDrawQuad.Width / DrawWidth);

@@ -1,4 +1,3 @@
-using System;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
@@ -9,20 +8,11 @@ using PamelloV7.Experiments.Game.Elements.Player;
 
 namespace PamelloV7.Experiments.Game.Elements.Window;
 
-public enum WindowButtonIcon
-{
-    Minimise,
-    Maximise,
-    Restore,
-    Close,
-    Pin,
-}
-
 /// <summary>
 /// Title bar button, in the player buttons' style: 20px high, radius 8, inset background that lightens on hover.
 /// The close button lights up in the fixed "warning" red instead (not the accent: closing isn't a primary action).
 /// A toggle button (<see cref="Active"/>) is white with a dark icon while on, and looks like the others while off.
-/// Icons are drawn from one thin, round-ended stroke, so they all have the same weight and a soft look.
+/// Icons are the app's <see cref="LineIcons"/>: thin, round-ended strokes, all the same weight and soft.
 /// </summary>
 public partial class WindowButton : TouchButton
 {
@@ -33,32 +23,29 @@ public partial class WindowButton : TouchButton
     /// <summary>Duration of the pin icon's turn when toggled (eased, like the rest of the UI's value changes).</summary>
     private const double toggle_duration = 750;
 
-    /// <summary>Stroke width of every icon line.</summary>
-    private const float stroke = 1.25f;
-
     private readonly bool isClose;
 
     private readonly Container content;
     private readonly Box background;
     private readonly Container iconContainer;
 
-    private WindowButtonIcon? icon;
+    private LineIcon? icon;
 
     /// <summary>Toggle state. Only toggle buttons change it; it's off for the others.</summary>
     public readonly BindableBool Active = new BindableBool();
 
-    public WindowButtonIcon Icon {
-        get => icon ?? WindowButtonIcon.Minimise;
+    public LineIcon Icon {
+        get => icon ?? LineIcon.Minimise;
         set {
             if (icon == value) return;
 
             icon = value;
-            iconContainer.Child = createIcon(value);
+            iconContainer.Child = LineIcons.Create(value);
         }
     }
 
-    public WindowButton(WindowButtonIcon icon) {
-        isClose = icon == WindowButtonIcon.Close;
+    public WindowButton(LineIcon icon) {
+        isClose = icon == LineIcon.Close;
         Size = new Vector2(WIDTH, TitleBar.BUTTON_HEIGHT);
 
         AddInternal(content = new Container
@@ -122,71 +109,7 @@ public partial class WindowButton : TouchButton
 
     /// <summary>The pin stands upright while pinned and leans over while not.</summary>
     private void updateIconRotation(double duration) {
-        float rotation = Icon == WindowButtonIcon.Pin && !Active.Value ? 45 : 0;
+        float rotation = Icon == LineIcon.Pin && !Active.Value ? 45 : 0;
         iconContainer.RotateTo(rotation, duration, Easing.OutQuint);
-    }
-
-    /// <summary>One of the title bar's icons (thin, round-ended strokes, centred), for use elsewhere too.</summary>
-    public static Drawable CreateIcon(WindowButtonIcon type) => createIcon(type);
-
-    // Icons, in coordinates around the button's centre.
-    private static Drawable createIcon(WindowButtonIcon type) => type switch
-    {
-        WindowButtonIcon.Minimise => lines(
-            (new Vector2(-4.5f, 0), new Vector2(4.5f, 0))),
-
-        WindowButtonIcon.Maximise => lines(
-            (new Vector2(-4, -4), new Vector2(4, -4)),
-            (new Vector2(4, -4), new Vector2(4, 4)),
-            (new Vector2(4, 4), new Vector2(-4, 4)),
-            (new Vector2(-4, 4), new Vector2(-4, -4))),
-
-        // Front square bottom-left; of the back square only the parts not behind the front one.
-        WindowButtonIcon.Restore => lines(
-            (new Vector2(-4.25f, -2.25f), new Vector2(2.25f, -2.25f)),
-            (new Vector2(2.25f, -2.25f), new Vector2(2.25f, 4.25f)),
-            (new Vector2(2.25f, 4.25f), new Vector2(-4.25f, 4.25f)),
-            (new Vector2(-4.25f, 4.25f), new Vector2(-4.25f, -2.25f)),
-            (new Vector2(-2.25f, -2.25f), new Vector2(-2.25f, -4.25f)),
-            (new Vector2(-2.25f, -4.25f), new Vector2(4.25f, -4.25f)),
-            (new Vector2(4.25f, -4.25f), new Vector2(4.25f, 2.25f)),
-            (new Vector2(4.25f, 2.25f), new Vector2(2.25f, 2.25f))),
-
-        // Push pin: a trapezoid body (narrow top, wide bottom) and a needle half its height.
-        WindowButtonIcon.Pin => lines(
-            (new Vector2(-1.75f, -4.5f), new Vector2(1.75f, -4.5f)),
-            (new Vector2(1.75f, -4.5f), new Vector2(3.75f, 1.5f)),
-            (new Vector2(3.75f, 1.5f), new Vector2(-3.75f, 1.5f)),
-            (new Vector2(-3.75f, 1.5f), new Vector2(-1.75f, -4.5f)),
-            (new Vector2(0, 1.5f), new Vector2(0, 4.5f))),
-
-        _ => lines(
-            (new Vector2(-3.5f, -3.5f), new Vector2(3.5f, 3.5f)),
-            (new Vector2(-3.5f, 3.5f), new Vector2(3.5f, -3.5f))),
-    };
-
-    private static Container lines(params (Vector2 from, Vector2 to)[] segments) {
-        var container = new Container { Anchor = Anchor.Centre, Origin = Anchor.Centre };
-
-        foreach (var (from, to) in segments)
-            container.Add(line(from, to));
-
-        return container;
-    }
-
-    /// <summary>A stroke from <paramref name="from"/> to <paramref name="to"/> with round ends (which also round the corners where lines meet).</summary>
-    private static Drawable line(Vector2 from, Vector2 to) {
-        var delta = to - from;
-
-        return new CircularContainer
-        {
-            Size = new Vector2(delta.Length + stroke, stroke),
-            Anchor = Anchor.Centre,
-            Origin = Anchor.Centre,
-            Position = (from + to) / 2,
-            Rotation = MathF.Atan2(delta.Y, delta.X) * 180 / MathF.PI,
-            Masking = true,
-            Child = new Box { RelativeSizeAxes = Axes.Both },
-        };
     }
 }
