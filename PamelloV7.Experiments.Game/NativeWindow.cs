@@ -2,7 +2,6 @@ using System;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using osu.Framework.Platform;
-using Sdl2 = SDL2.SDL;
 
 namespace PamelloV7.Experiments.Game;
 
@@ -83,42 +82,36 @@ public static class NativeWindow
     public static bool SetTopmost(IWindow window, bool topmost) {
         if (!OperatingSystem.IsWindows()) return false;
 
-        // SDL re-sets the z-order on every move / resize it does: "not topmost" unless it knows the window is always
-        // on top. So setting it behind SDL's back gets undone the next time osu!framework moves or resizes the window;
-        // tell SDL instead (on the window thread, like osu!framework's own SDL calls), which then applies it too.
-        Type type = window.GetType();
-        var sdlHandle = findMember(type, "SDLWindowHandle");
-        var schedule = type.GetMethod("ScheduleCommand", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance, [typeof(Action)]);
-
-        if (getValue(sdlHandle, window) is IntPtr sdlWindow && sdlWindow != IntPtr.Zero && schedule != null) {
-            schedule.Invoke(window, [(Action)(() => Sdl2.SDL_SetWindowAlwaysOnTop(sdlWindow, topmost ? Sdl2.SDL_bool.SDL_TRUE : Sdl2.SDL_bool.SDL_FALSE))]);
-            return true;
-        }
-
         IntPtr handle = GetHandle(window);
         if (handle == IntPtr.Zero) return false;
 
+        // SDL re-sets the z-order on moves / resizes it does ("not topmost" unless it thinks the window is always on top),
+        // which would silently unpin the window. Guard against that at the Windows level, whatever SDL version is used.
+        if (!topmostGuardInstalled)
+            topmostGuardInstalled = WindowMessageHook.Install(handle, keepTopmost);
+
+        keepOnTop = topmost;
         return SetWindowPos(handle, topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
-    private static MemberInfo findMember(Type type, string name) {
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+    private static bool topmostGuardInstalled;
+    private static volatile bool keepOnTop;
 
-        for (; type != null; type = type.BaseType) {
-            if (type.GetProperty(name, flags) is PropertyInfo property) return property;
-            if (type.GetField(name, flags) is FieldInfo field) return field;
-        }
+    /// <summary>While pinned, turns any z-order change (e.g. SDL's "not topmost") back into "topmost".</summary>
+    private static bool keepTopmost(uint msg, IntPtr wParam, IntPtr lParam) {
+        if (msg != WM_WINDOWPOSCHANGING || !keepOnTop || lParam == IntPtr.Zero) return false;
 
-        return null;
+        // WINDOWPOS { HWND hwnd; HWND hwndInsertAfter; int x, y, cx, cy; UINT flags; }
+        uint flags = (uint)Marshal.ReadInt32(lParam, IntPtr.Size * 2 + 16);
+        if ((flags & SWP_NOZORDER) != 0) return false;
+
+        // By the time we see it, Windows has already turned HWND_NOTOPMOST into "after <some window>",
+        // so any z-order change while pinned is made "topmost" again.
+        if (Marshal.ReadIntPtr(lParam, IntPtr.Size) != HWND_TOPMOST)
+            Marshal.WriteIntPtr(lParam, IntPtr.Size, HWND_TOPMOST);
+
+        return false;
     }
-
-    private static object getValue(MemberInfo member, object target) => member switch
-    {
-        PropertyInfo property => property.GetValue(target),
-        FieldInfo field => field.GetValue(target),
-        _ => null,
-    };
-
     /// <summary>
     /// The window's client area (no borders/title bar) in screen pixels, or null if unavailable.
     /// </summary>
@@ -141,7 +134,7 @@ public static class NativeWindow
         if (window is null) return IntPtr.Zero;
         if (window is IGraphicsSurface surface) return surface.WindowHandle;
 
-        // The desktop host on Windows uses SDL2WindowsWindow, which exposes WindowHandle without implementing IGraphicsSurface.
+        // The desktop host's SDL windows expose WindowHandle without implementing IGraphicsSurface.
         Type type = window.GetType();
 
         if (type != handleOwnerType) {
@@ -161,7 +154,9 @@ public static class NativeWindow
     private static readonly IntPtr HWND_NOTOPMOST = new(-2);
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_NOZORDER = 0x0004;
     private const uint SWP_NOACTIVATE = 0x0010;
+    private const uint WM_WINDOWPOSCHANGING = 0x0046;
     private const uint SWP_FRAMECHANGED = 0x0020;
 
     [StructLayout(LayoutKind.Sequential)]

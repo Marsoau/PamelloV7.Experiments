@@ -78,7 +78,22 @@ public static class WindowChrome
         // Re-evaluate the frame now that the caption is gone.
         SetWindowPos(handle, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 
+        // SDL (3) re-applies its own window style on some state changes (e.g. restoring from maximised), which would
+        // bring the native caption back; keep it removed whoever changes the style.
+        WindowMessageHook.Install(handle, keepCaptionRemoved);
+
         return WindowMessageHook.AddResultFilter(handle, hitTest);
+    }
+
+    private static bool keepCaptionRemoved(uint msg, IntPtr wParam, IntPtr lParam) {
+        if (msg != WM_STYLECHANGING || wParam.ToInt64() != GWL_STYLE || lParam == IntPtr.Zero) return false;
+
+        // STYLESTRUCT { DWORD styleOld; DWORD styleNew; }
+        int styleNew = Marshal.ReadInt32(lParam, 4);
+        if ((styleNew & WS_CAPTION) == WS_CAPTION)
+            Marshal.WriteInt32(lParam, 4, styleNew & ~(int)WS_CAPTION);
+
+        return false;
     }
 
     /// <summary>
@@ -147,6 +162,7 @@ public static class WindowChrome
     private const uint SWP_FRAMECHANGED = 0x0020;
 
     private const uint WM_GETMINMAXINFO = 0x0024;
+    private const uint WM_STYLECHANGING = 0x007C;
     private const uint MONITOR_DEFAULTTONEAREST = 2;
 
     [StructLayout(LayoutKind.Sequential)]
