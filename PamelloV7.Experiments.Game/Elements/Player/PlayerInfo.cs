@@ -38,20 +38,17 @@ public partial class PlayerInfo : CompositeDrawable
     private SongCover cover = null!;
     private SpriteText title = null!;
     private FillFlowContainer addedByRow = null!;
-    // "<prefix><first name><separator><second name>", names in the accent colour.
+    // "<prefix><first name><separator><second name>", names in the accent colour; tapping a name opens that user's page.
     private SpriteText addedByPrefix = null!;
-    private SpriteText firstAdderName = null!;
+    private UserNameButton firstAdderName = null!;
     private SpriteText addedBySeparator = null!;
-    private SpriteText secondAdderName = null!;
+    private UserNameButton secondAdderName = null!;
     private SpriteText songId = null!;
     private SpriteText modes = null!;
 
     // Who added the current entry to the queue, and who added the song to Pamello.
     private readonly UserSlot queueAdder = new();
     private readonly UserSlot songAdder = new();
-
-    // Bound to the theme's live accent (user names).
-    private readonly Bindable<Colour4> accent = new Bindable<Colour4>();
 
     public PlayerInfo() {
         RelativeSizeAxes = Axes.X;
@@ -65,7 +62,6 @@ public partial class PlayerInfo : CompositeDrawable
     [BackgroundDependencyLoader]
     private void load(PlayerTheme theme) {
         this.theme = theme;
-        accent.BindTo(theme.Accent);
 
         InternalChildren = [
             new Box
@@ -111,9 +107,9 @@ public partial class PlayerInfo : CompositeDrawable
                                         Alpha = 0,
                                         Children = [
                                             addedByPrefix = secondary(),
-                                            firstAdderName = userName(),
+                                            firstAdderName = new UserNameButton { Action = () => openUserInfo(firstAdderName.User) },
                                             addedBySeparator = secondary(),
-                                            secondAdderName = userName(),
+                                            secondAdderName = new UserNameButton { Action = () => openUserInfo(secondAdderName.User) },
                                         ],
                                     },
                                 ],
@@ -143,10 +139,6 @@ public partial class PlayerInfo : CompositeDrawable
     protected override void LoadComplete() {
         base.LoadComplete();
 
-        accent.BindValueChanged(c => {
-            firstAdderName.FadeColour(c.NewValue, PlayerTheme.TRANSITION_DURATION, Easing.OutQuint);
-            secondAdderName.FadeColour(c.NewValue, PlayerTheme.TRANSITION_DURATION, Easing.OutQuint);
-        }, true);
 
         // The whole player's accent follows the current song's cover (default red when there's no colour to take).
         cover.Accent.BindValueChanged(c => theme.Accent.Value = c.NewValue ?? PlayerColours.DefaultAccent, true);
@@ -172,7 +164,8 @@ public partial class PlayerInfo : CompositeDrawable
         var queue = player?.Queue;
 
         cover.SetCover(song?.CoverUrl);
-        title.Text = song?.Name ?? "";
+        // Composed form: some titles spell letters like "й" as a base letter + combining mark, which the font draws apart.
+        title.Text = song?.Name?.Normalize() ?? "";
         songId.Text = song?.Id.ToString() ?? "";
 
         // The queue entry being played; only trusted if it really is the current song.
@@ -202,20 +195,23 @@ public partial class PlayerInfo : CompositeDrawable
         string songName = name(songAdder);
 
         if (queueAdderId == 0) {
-            set(songAdderId == 0 ? "Added automatically" : "Added automatically & by ", songAdderId == 0 ? "" : songName, "", "");
+            if (songAdderId == 0)
+                set("Added automatically", null, "", null);
+            else
+                set("Added automatically & by ", songAdder, "", null);
         }
         else if (songAdderId == 0 || songAdderId == queueAdderId) {
-            set("Added by ", queueName, "", "");
+            set("Added by ", queueAdder, "", null);
         }
         else {
-            set("Added by ", queueName, " & ", songName);
+            set("Added by ", queueAdder, " & ", songAdder);
         }
 
-        void set(string prefix, string first, string separator, string second) {
+        void set(string prefix, UserSlot first, string separator, UserSlot second) {
             addedByPrefix.Text = prefix;
-            firstAdderName.Text = first;
             addedBySeparator.Text = separator;
-            secondAdderName.Text = second;
+            firstAdderName.Show(first?.User, first == null ? "" : name(first));
+            secondAdderName.Show(second?.User, second == null ? "" : name(second));
         }
     }
 
@@ -230,11 +226,51 @@ public partial class PlayerInfo : CompositeDrawable
         Colour = PlayerColours.TextSecondary,
     };
 
-    private static SpriteText userName() => new()
+    /// <summary>
+    /// A user's name in the accent colour (lighter while hovered); tapping it opens their page.
+    /// Not tappable while there's no user (nobody, or still loading).
+    /// </summary>
+    private partial class UserNameButton : TouchButton
     {
-        Font = medium.With(size: 12),
-        // Colour: the theme accent, applied in LoadComplete.
-    };
+        /// <summary>The user named, or null.</summary>
+        public RemoteUser User { get; private set; }
+
+        private readonly SpriteText text;
+        private readonly Bindable<Colour4> accent = new Bindable<Colour4>();
+
+        public UserNameButton() {
+            AutoSizeAxes = Axes.Both;
+            AddInternal(text = new SpriteText { Font = medium.With(size: 12) });
+        }
+
+        public void Show(RemoteUser user, string name) {
+            User = user;
+            text.Text = name;
+            Enabled.Value = user != null;
+        }
+
+        [BackgroundDependencyLoader]
+        private void load(PlayerTheme theme) => accent.BindTo(theme.Accent);
+
+        protected override void LoadComplete() {
+            base.LoadComplete();
+            accent.BindValueChanged(_ => updateColour(), true);
+            FinishTransforms(true);
+        }
+
+        protected override bool OnHover(osu.Framework.Input.Events.HoverEvent e) {
+            updateColour();
+            return base.OnHover(e);
+        }
+
+        protected override void OnHoverLost(osu.Framework.Input.Events.HoverLostEvent e) {
+            base.OnHoverLost(e);
+            updateColour();
+        }
+
+        private void updateColour() =>
+            text.FadeColour(IsHovered && Enabled.Value ? PlayerTheme.Highlighted(accent.Value) : accent.Value, PlayerTheme.TRANSITION_DURATION, Easing.OutQuint);
+    }
 
     /// <summary>
     /// A user referenced by id (0 = none), loaded from the server when the id changes.
@@ -272,6 +308,12 @@ public partial class PlayerInfo : CompositeDrawable
         // Only from the main page, and only for a song that's there.
         if (pages?.CurrentPage is MainPage && currentSong.Value is { } song)
             pages.Open(new SongInfoPage(song));
+    }
+
+    private void openUserInfo(RemoteUser user) {
+        // Only from the main page, and only for a user that's loaded.
+        if (pages?.CurrentPage is MainPage && user != null)
+            pages.Open(new UserInfoPage(user));
     }
 
     private partial class CoverButton : TouchButton

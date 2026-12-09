@@ -13,6 +13,12 @@ public enum LineIcon
     Restore,
     Close,
     Pin,
+
+    // Queue modes.
+    Shuffle,
+    Reverse,
+    NoLeftovers,
+    FeedRandom,
 }
 
 /// <summary>
@@ -58,8 +64,44 @@ public static class LineIcons
             (new Vector2(-3.75f, 1.5f), new Vector2(-1.75f, -4.5f)),
             (new Vector2(0, 1.5f), new Vector2(0, 4.5f))),
 
-        _ => lines(stroke,
-            (new Vector2(-3.5f, -3.5f), new Vector2(3.5f, 3.5f)),
+        // Random: two crossing paths, arrowheads on the right.
+        LineIcon.Shuffle => lines(stroke,
+            (new Vector2(-4.5f, 3), new Vector2(-1.5f, 3)),
+            (new Vector2(-1.5f, 3), new Vector2(1.5f, -3)),
+            (new Vector2(1.5f, -3), new Vector2(4.5f, -3)),
+            (new Vector2(-4.5f, -3), new Vector2(-1.5f, -3)),
+            (new Vector2(-1.5f, -3), new Vector2(1.5f, 3)),
+            (new Vector2(1.5f, 3), new Vector2(4.5f, 3)),
+            (new Vector2(3, -4.5f), new Vector2(4.5f, -3)),
+            (new Vector2(4.5f, -3), new Vector2(3, -1.5f)),
+            (new Vector2(3, 1.5f), new Vector2(4.5f, 3)),
+            (new Vector2(4.5f, 3), new Vector2(3, 4.5f))),
+
+        // Reversed: an arrow pointing back.
+        LineIcon.Reverse => lines(stroke,
+            (new Vector2(4.5f, 0), new Vector2(-4.5f, 0)),
+            (new Vector2(-4.5f, 0), new Vector2(-1.5f, -3)),
+            (new Vector2(-4.5f, 0), new Vector2(-1.5f, 3))),
+
+        // No leftovers (played entries are removed): a bin.
+        LineIcon.NoLeftovers => lines(stroke,
+            (new Vector2(-4.5f, -3), new Vector2(4.5f, -3)),
+            (new Vector2(-1.5f, -4.5f), new Vector2(1.5f, -4.5f)),
+            (new Vector2(-3.25f, -3), new Vector2(-2.5f, 4.5f)),
+            (new Vector2(-2.5f, 4.5f), new Vector2(2.5f, 4.5f)),
+            (new Vector2(2.5f, 4.5f), new Vector2(3.25f, -3))),
+
+        // Feed random (random songs are added when the queue runs out): a die.
+        LineIcon.FeedRandom => lines(stroke,
+            (new Vector2(-4.25f, -4.25f), new Vector2(4.25f, -4.25f)),
+            (new Vector2(4.25f, -4.25f), new Vector2(4.25f, 4.25f)),
+            (new Vector2(4.25f, 4.25f), new Vector2(-4.25f, 4.25f)),
+            (new Vector2(-4.25f, 4.25f), new Vector2(-4.25f, -4.25f)),
+            (new Vector2(-1.75f, -1.75f), new Vector2(-1.75f, -1.75f)),
+            (new Vector2(0, 0), new Vector2(0, 0)),
+            (new Vector2(1.75f, 1.75f), new Vector2(1.75f, 1.75f))),
+
+        _ => lines(stroke,            (new Vector2(-3.5f, -3.5f), new Vector2(3.5f, 3.5f)),
             (new Vector2(-3.5f, 3.5f), new Vector2(3.5f, -3.5f))),
     };
 
@@ -74,6 +116,9 @@ public static class LineIcons
 
     private static Drawable line(Vector2 from, Vector2 to, float stroke) {
         var delta = to - from;
+
+        // A zero-length segment is a dot; a stroke-sized one would look fainter than the lines, so it's a bit bigger.
+        if (delta == Vector2.Zero) stroke *= 1.6f;
 
         return new CircularContainer
         {

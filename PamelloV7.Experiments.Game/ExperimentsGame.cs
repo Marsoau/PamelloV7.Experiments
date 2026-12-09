@@ -26,6 +26,10 @@ public partial class ExperimentsGame : ExperimentsGameBase
     [Cached]
     private readonly PageStack pages = new PageStack { RelativeSizeAxes = Axes.Both };
 
+    /// <summary>Text dragged onto the window from other apps.</summary>
+    [Cached]
+    private readonly ExternalTextDrop textDrop = new ExternalTextDrop();
+
     private FrameworkConfigManager frameworkConfig;
 
     // DPI scale the window limits/size were last applied for; null until first applied.
@@ -87,6 +91,8 @@ public partial class ExperimentsGame : ExperimentsGameBase
                 },
             },
         };
+        Add(textDrop);
+
         // Our own title bar replaces the native one. Done before sizing the window, so the sizes below are exact.
         if (!WindowChrome.Install(NativeWindow.GetHandle(Host.Window)))
             Logger.Log("Couldn't replace the native title bar.", level: LogLevel.Important);
@@ -117,6 +123,10 @@ public partial class ExperimentsGame : ExperimentsGameBase
         // Touches go straight to the game instead of also being turned into mouse input, so the cursor doesn't jump to the finger.
         if (!NativeTouchInput.Install(Host))
             Logger.Log("Couldn't take over touch input; touching the window will move the cursor.", level: LogLevel.Important);
+
+        // osu!framework only passes on dropped files; text (e.g. a query dragged into the queue) is watched for separately.
+        if (!ExternalTextDrop.Install(NativeWindow.GetHandle(Host.Window)))
+            Logger.Log("Couldn't watch for text dropped onto the window.", level: LogLevel.Important);
 
         pages.Push(new MainPage());
 

@@ -29,10 +29,12 @@ public partial class SongCover : CompositeDrawable
     private Sprite current;
     private string currentUrl;
 
-    public SongCover() {
-        Size = new osuTK.Vector2(100);
+    /// <param name="size">Width and height (the player's is 100).</param>
+    /// <param name="cornerRadius">Corner rounding (the player's is 7).</param>
+    public SongCover(float size = 100, float cornerRadius = 7) {
+        Size = new osuTK.Vector2(size);
         Masking = true;
-        CornerRadius = 7;
+        CornerRadius = cornerRadius;
 
         InternalChild = new Box
         {

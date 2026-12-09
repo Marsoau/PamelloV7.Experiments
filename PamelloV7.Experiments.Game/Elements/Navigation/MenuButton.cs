@@ -19,8 +19,6 @@ public partial class MenuButton : TouchButton
 
     private const double transition_duration = 150;
 
-    /// <summary>Text of a hovered (not selected) button: halfway between the idle grey and white, so it doesn't glare.</summary>
-    private static readonly Colour4 hover_text = Colour4.FromHex("CDCDCD");
 
     /// <summary>Whether this is the tab shown. Stays off for the close button.</summary>
     public readonly BindableBool Active = new BindableBool();
@@ -82,6 +80,6 @@ public partial class MenuButton : TouchButton
 
     private void updateState() {
         background.FadeTo(Active.Value ? 1 : 0, transition_duration, Easing.OutQuint);
-        label.FadeColour(Active.Value ? PlayerColours.TextPrimary : IsHovered ? hover_text : PlayerColours.TextSecondary, transition_duration, Easing.OutQuint);
+        label.FadeColour(Active.Value ? PlayerColours.TextPrimary : IsHovered ? PlayerColours.TextHover : PlayerColours.TextSecondary, transition_duration, Easing.OutQuint);
     }
 }

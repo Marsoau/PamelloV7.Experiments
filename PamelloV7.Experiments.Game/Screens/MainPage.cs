@@ -6,6 +6,6 @@ public partial class MainPage : Page
     public MainPage()
         : base(
             new PageTab("Player", () => new PlayerScreen()),
-            new PageTab("Queue", () => new PlaceholderSection("Queue"))) {
+            new PageTab("Queue", () => new QueueScreen())) {
     }
 }

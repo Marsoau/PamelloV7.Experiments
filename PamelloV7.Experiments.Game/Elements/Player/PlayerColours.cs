@@ -37,6 +37,9 @@ public static class PlayerColours
     /// <summary>"Added by" etc. (Figma: 8C8C8C)</summary>
     public static readonly Colour4 TextSecondary = Colour4.FromHex("9A9A9A");
 
+    /// <summary>Hovered / pressed grey text (menu tabs, queue entries): halfway between grey and white, so it doesn't glare.</summary>
+    public static readonly Colour4 TextHover = Colour4.FromHex("CDCDCD");
+
     /// <summary>Song id / modes row. (Figma: white 20%)</summary>
     public static readonly Colour4 TextFaint = Colour4.White.Opacity(0.38f);
 
