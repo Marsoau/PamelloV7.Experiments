@@ -1,0 +1,111 @@
+using System;
+using System.Threading.Tasks;
+using osu.Framework.Allocation;
+using osu.Framework.Graphics;
+using osu.Framework.Graphics.Containers;
+using osu.Framework.Logging;
+using osuTK;
+using PamelloV7.Experiments.Game.Components;
+using PamelloV7.Wrapper.Extensions;
+
+namespace PamelloV7.Experiments.Game.Elements.Player;
+
+/// <summary>
+/// Figma "Player Controls Container": 32px high row, padding 6, gap 6.
+/// Holds the Skip and Pause/Resume buttons, then the time slider.
+/// </summary>
+public partial class PlayerControls : CompositeDrawable
+{
+    private const float buttons_width = 108;
+    private const float gap = 6;
+
+    [Resolved]
+    private PamelloClientComponent pamello { get; set; } = null!;
+
+    private PlayerButton skipButton = null!;
+    private PlayerButton pauseButton = null!;
+
+    public PlayerControls() {
+        RelativeSizeAxes = Axes.X;
+        Height = 32;
+        Padding = new MarginPadding(6);
+    }
+
+    [BackgroundDependencyLoader]
+    private void load() {
+        InternalChildren = [
+            new FillFlowContainer
+            {
+                // Figma "Buttons Container": 108 wide, Skip fills what the fixed 40px P/R button leaves.
+                Width = buttons_width,
+                RelativeSizeAxes = Axes.Y,
+                Direction = FillDirection.Horizontal,
+                Spacing = new Vector2(gap),
+                Children = [
+                    skipButton = new PlayerButton
+                    {
+                        Width = buttons_width - gap - 40,
+                        Text = "Skip",
+                        Action = skip,
+                    },
+                    pauseButton = new PlayerButton
+                    {
+                        Width = 40,
+                        Text = "P",
+                        Action = pauseOrResume,
+                    },
+                ],
+            },
+            // Figma "Time Control Container": fills the rest of the row after the buttons and the gap.
+            new Container
+            {
+                RelativeSizeAxes = Axes.Both,
+                Padding = new MarginPadding { Left = buttons_width + gap },
+                Child = new PlayerTimeline { RelativeSizeAxes = Axes.Both },
+            },
+        ];
+    }
+
+    protected override void LoadComplete() {
+        base.LoadComplete();
+
+        // Buttons always reflect the server's state, re-read whenever it changes (whoever changed it).
+        // Commands below only ask the server; their results are never used to update the buttons.
+        pamello.SelectedPlayer.BindValueChanged(_ => Schedule(updateState));
+        pamello.CurrentSong.BindValueChanged(_ => Schedule(updateState));
+        pamello.Client.Events.Watch(() => Schedule(updateState), () => [pamello.SelectedPlayer.Value]);
+
+        updateState();
+    }
+
+    private void updateState() {
+        var player = pamello.SelectedPlayer.Value;
+
+        // Skip: only when there's something playing. Pause/Resume: whenever there's a player.
+        skipButton.Enabled.Value = pamello.CurrentSong.Value != null;
+        pauseButton.Enabled.Value = player != null;
+
+        // Shows what pressing it will do: P(ause) while playing, R(esume) while paused.
+        pauseButton.Text = player?.IsPaused == true ? "R" : "P";
+    }
+
+    private void skip() => send("PlayerQueueSkip", () => pamello.Client.Commands.PlayerQueueSkip());
+
+    private void pauseOrResume() {
+        if (pamello.SelectedPlayer.Value is not { } player) return;
+
+        if (player.IsPaused)
+            send("PlayerResume", () => pamello.Client.Commands.PlayerResume());
+        else
+            send("PlayerPause", () => pamello.Client.Commands.PlayerPause());
+    }
+
+    private static async void send(string name, Func<Task> command) {
+        try {
+            await command();
+        }
+        catch (Exception e) {
+            Logger.Error(e, $"Pamello: {name} failed");
+        }
+    }
+}

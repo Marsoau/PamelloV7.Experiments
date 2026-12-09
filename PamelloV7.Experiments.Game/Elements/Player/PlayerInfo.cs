@@ -1,0 +1,247 @@
+using System.Linq;
+using osu.Framework.Allocation;
+using osu.Framework.Bindables;
+using osu.Framework.Graphics;
+using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Shapes;
+using osu.Framework.Graphics.Sprites;
+using osuTK;
+using PamelloV7.Experiments.Game.Components;
+using PamelloV7.Wrapper;
+using PamelloV7.Wrapper.Entities;
+
+namespace PamelloV7.Experiments.Game.Elements.Player;
+
+/// <summary>
+/// Figma "Player Info Container": 400x120, padding 10, gap 10, Black 2, radius 10.
+/// Cover on the left; on the right the song name and "Added by" at the top, song id and queue modes at the bottom.
+/// </summary>
+public partial class PlayerInfo : CompositeDrawable
+{
+    // The design uses Inter Medium for these, which isn't bundled. Regular matched the Figma render better than SemiBold.
+    private static readonly FontUsage medium = new("Inter", weight: "Regular");
+
+    [Resolved]
+    private PamelloClientComponent pamello { get; set; } = null!;
+
+    private SongCover cover = null!;
+    private SpriteText title = null!;
+    private FillFlowContainer addedByRow = null!;
+    // "<prefix><first name><separator><second name>", names in the accent colour.
+    private SpriteText addedByPrefix = null!;
+    private SpriteText firstAdderName = null!;
+    private SpriteText addedBySeparator = null!;
+    private SpriteText secondAdderName = null!;
+    private SpriteText songId = null!;
+    private SpriteText modes = null!;
+
+    // Who added the current entry to the queue, and who added the song to Pamello.
+    private readonly UserSlot queueAdder = new();
+    private readonly UserSlot songAdder = new();
+
+    // Bound to the theme's live accent (user names).
+    private readonly Bindable<Colour4> accent = new Bindable<Colour4>();
+
+    public PlayerInfo() {
+        RelativeSizeAxes = Axes.X;
+        Height = 120;
+        Masking = true;
+        CornerRadius = 10;
+    }
+
+    private PlayerTheme theme = null!;
+
+    [BackgroundDependencyLoader]
+    private void load(PlayerTheme theme) {
+        this.theme = theme;
+        accent.BindTo(theme.Accent);
+
+        InternalChildren = [
+            new Box
+            {
+                RelativeSizeAxes = Axes.Both,
+                Colour = PlayerColours.Inset,
+            },
+            new Container
+            {
+                RelativeSizeAxes = Axes.Both,
+                Padding = new MarginPadding(10),
+                Children = [
+                    cover = new SongCover(),
+                    // Figma "Player Text Container": fills what the cover leaves (+10 gap); top and bottom parts pushed apart.
+                    new Container
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Padding = new MarginPadding { Left = 100 + 10 },
+                        Children = [
+                            new FillFlowContainer
+                            {
+                                RelativeSizeAxes = Axes.X,
+                                AutoSizeAxes = Axes.Y,
+                                Direction = FillDirection.Vertical,
+                                Spacing = new Vector2(3),
+                                Children = [
+                                    title = new SpriteText
+                                    {
+                                        RelativeSizeAxes = Axes.X,
+                                        Truncate = true,
+                                        Font = medium.With(size: 26),
+                                        Colour = PlayerColours.TextPrimary,
+                                    },
+                                    addedByRow = new FillFlowContainer
+                                    {
+                                        AutoSizeAxes = Axes.Both,
+                                        Direction = FillDirection.Horizontal,
+                                        Alpha = 0,
+                                        Children = [
+                                            addedByPrefix = secondary(),
+                                            firstAdderName = userName(),
+                                            addedBySeparator = secondary(),
+                                            secondAdderName = userName(),
+                                        ],
+                                    },
+                                ],
+                            },
+                            // Figma "Status Text Container": Inter Bold 12, white 20%, id on the left, modes on the right.
+                            songId = new SpriteText
+                            {
+                                Anchor = Anchor.BottomLeft,
+                                Origin = Anchor.BottomLeft,
+                                Font = new FontUsage("Inter", 12, "Bold"),
+                                Colour = PlayerColours.TextFaint,
+                            },
+                            modes = new SpriteText
+                            {
+                                Anchor = Anchor.BottomRight,
+                                Origin = Anchor.BottomRight,
+                                Font = new FontUsage("Inter", 12, "Bold"),
+                                Colour = PlayerColours.TextFaint,
+                            },
+                        ],
+                    },
+                ],
+            },
+        ];
+    }
+
+    protected override void LoadComplete() {
+        base.LoadComplete();
+
+        accent.BindValueChanged(c => {
+            firstAdderName.FadeColour(c.NewValue, PlayerTheme.TRANSITION_DURATION, Easing.OutQuint);
+            secondAdderName.FadeColour(c.NewValue, PlayerTheme.TRANSITION_DURATION, Easing.OutQuint);
+        }, true);
+
+        // The whole player's accent follows the current song's cover (default red when there's no colour to take).
+        cover.Accent.BindValueChanged(c => theme.Accent.Value = c.NewValue ?? PlayerColours.DefaultAccent, true);
+
+        // Everything here reflects the server's state and is re-read whenever it changes, whoever changed it.
+        pamello.SelectedPlayer.BindValueChanged(_ => Schedule(updateState));
+        pamello.CurrentSong.BindValueChanged(_ => Schedule(updateState));
+        pamello.Client.Events.Watch(() => Schedule(updateState), () => [
+            pamello.SelectedPlayer.Value,
+            pamello.CurrentSong.Value,
+            queueAdder.User,
+            songAdder.User,
+        ]);
+
+        updateState();
+    }
+
+    private void updateState() {
+        var player = pamello.SelectedPlayer.Value;
+        var song = pamello.CurrentSong.Value;
+        var queue = player?.Queue;
+
+        cover.SetCover(song?.CoverUrl);
+        title.Text = song?.Name ?? "";
+        songId.Text = song?.Id.ToString() ?? "";
+
+        // The queue entry being played; only trusted if it really is the current song.
+        var entry = queue?.Entries?.ElementAtOrDefault(queue.Position);
+        if (entry != null && entry.Song.Id != song?.Id) entry = null;
+
+        // Note: the wrapper types the entry's Adder as a song, but its id is the user's id, so users are loaded by id.
+        int queueAdderId = entry?.Adder.Id ?? 0;
+        int songAdderId = song?.AddedBy.Id ?? 0;
+        queueAdder.Track(queueAdderId, pamello.Client, a => Schedule(a), updateState);
+        songAdder.Track(songAdderId, pamello.Client, a => Schedule(a), updateState);
+
+        updateAddedBy(queueAdderId, songAdderId);
+        addedByRow.Alpha = song != null ? 1 : 0;
+
+        // Queue modes as bits, in the order: Random, Reversed, No Leftovers, Feed Random.
+        modes.Text = queue == null ? "" : $"{bit(queue.IsRandom)}{bit(queue.IsReversed)}{bit(queue.IsNoLeftovers)}{bit(queue.IsFeedRandom)}";
+    }
+
+    /// <summary>
+    /// "Added automatically &amp; by B"   - nobody queued it (e.g. Feed Random), B added the song to Pamello
+    /// "Added by A &amp; B"               - A queued it, B added the song to Pamello
+    /// "Added by A"                   - the same person did both (or who added the song is unknown)
+    /// </summary>
+    private void updateAddedBy(int queueAdderId, int songAdderId) {
+        string queueName = name(queueAdder);
+        string songName = name(songAdder);
+
+        if (queueAdderId == 0) {
+            set(songAdderId == 0 ? "Added automatically" : "Added automatically & by ", songAdderId == 0 ? "" : songName, "", "");
+        }
+        else if (songAdderId == 0 || songAdderId == queueAdderId) {
+            set("Added by ", queueName, "", "");
+        }
+        else {
+            set("Added by ", queueName, " & ", songName);
+        }
+
+        void set(string prefix, string first, string separator, string second) {
+            addedByPrefix.Text = prefix;
+            firstAdderName.Text = first;
+            addedBySeparator.Text = separator;
+            secondAdderName.Text = second;
+        }
+    }
+
+    // Placeholder while the user is still loading.
+    private static string name(UserSlot slot) => slot.User?.Name ?? "…";
+
+    private static char bit(bool value) => value ? '1' : '0';
+
+    private static SpriteText secondary() => new()
+    {
+        Font = new FontUsage("Inter", 12, "Regular"),
+        Colour = PlayerColours.TextSecondary,
+    };
+
+    private static SpriteText userName() => new()
+    {
+        Font = medium.With(size: 12),
+        // Colour: the theme accent, applied in LoadComplete.
+    };
+
+    /// <summary>
+    /// A user referenced by id (0 = none), loaded from the server when the id changes.
+    /// </summary>
+    private sealed class UserSlot
+    {
+        public RemoteUser User { get; private set; }
+
+        private int trackedId;
+
+        public void Track(int id, PamelloClient client, System.Action<System.Action> schedule, System.Action onLoaded) {
+            if (id == trackedId) return;
+
+            trackedId = id;
+            User = null;
+
+            if (id == 0) return;
+
+            client.Users.GetSingleAsync(id).ContinueWith(t => schedule(() => {
+                // Ignore if a different user was asked for in the meantime.
+                if (trackedId != id || !t.IsCompletedSuccessfully || t.Result == null) return;
+
+                User = t.Result;
+                onLoaded();
+            }));
+        }
+    }
+}

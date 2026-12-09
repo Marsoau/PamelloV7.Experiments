@@ -11,7 +11,7 @@ using osu.Framework.Testing.Drawables.Steps;
 
 namespace PamelloV7.Experiments.Game.Elements;
 
-public partial class BlackButton : Button
+public partial class BlackButton : TouchButton
 {
     private Container container;
 
@@ -73,17 +73,9 @@ public partial class BlackButton : Button
         return base.OnHover(e);
     }
 
-    protected override bool OnMouseDown(MouseDownEvent e)
-    {
-        container.ScaleTo(0.95f, 1000, Easing.OutQuint);
-        return base.OnMouseDown(e);
-    }
+    protected override void OnPressed() => container.ScaleTo(0.95f, 1000, Easing.OutQuint);
 
-    protected override void OnMouseUp(MouseUpEvent e)
-    {
-        container.ScaleTo(1, 1000, Easing.OutElastic);
-        base.OnMouseUp(e);
-    }
+    protected override void OnReleased() => container.ScaleTo(1, 1000, Easing.OutElastic);
 
     protected override void OnHoverLost(HoverLostEvent e)
     {

@@ -3,7 +3,11 @@ using osu.Framework.Configuration;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.IO.Stores;
+using osu.Framework.Platform;
 using osuTK;
+using PamelloV7.Experiments.Game.Components;
+using PamelloV7.Experiments.Game.Elements.Player;
+using PamelloV7.Experiments.Game.Graphics;
 using PamelloV7.Experiments.Resources;
 
 namespace PamelloV7.Experiments.Game;
@@ -15,18 +19,66 @@ public partial class ExperimentsGameBase : osu.Framework.Game
     // the screen scaling for all components including the test browser and framework overlays.
     protected override Container<Drawable> Content { get; }
 
-    protected ExperimentsGameBase()
+    // Shared Pamello client, resolvable from any screen or drawable via [Resolved].
+    // Added to the game's outer content (not our scaled Content) so that replacing Content's children (e.g. `Child = screenStack`) doesn't dispose it.
+    [Cached]
+    protected readonly PamelloClientComponent Pamello = new();
+
+    // Live-changeable player colours (e.g. the accent), resolvable via [Resolved] / load parameters.
+    [Cached]
+    protected readonly PlayerTheme Theme = new();
+
+    /// <param name="scaleContent">
+    /// When true, content is scaled to fit a 1280x720 target resolution (bigger window = bigger UI).
+    /// When false, content doesn't follow window size: 1 unit is always 1 Windows-scaled pixel
+    /// (1 real pixel on a 100% monitor, 1.5 real pixels on a 150% one), regardless of window size.
+    /// </param>
+    protected ExperimentsGameBase(bool scaleContent = true)
     {
-        // Ensure game and tests scale with window size and screen DPI.
-        base.Content.Add(Content = new DrawSizePreservingFillContainer
-        {
-            // You may want to change TargetDrawSize to your "default" resolution, which will decide how things scale and position when using absolute coordinates.
-            TargetDrawSize = new Vector2(1280, 720)
-        });
+        base.Content.Add(Content = scaleContent
+            ? new DrawSizePreservingFillContainer
+            {
+                // You may want to change TargetDrawSize to your "default" resolution, which will decide how things scale and position when using absolute coordinates.
+                TargetDrawSize = new Vector2(1280, 720)
+            }
+            : new DisplayScaleContainer());
     }
+
+    /// <summary>
+    /// Fills the window and scales its content by the current monitor's DPI scale,
+    /// so sizes look the same on every monitor while still rendering at full resolution.
+    /// </summary>
+    private partial class DisplayScaleContainer : Container
+    {
+        [Resolved]
+        private GameHost host { get; set; } = null!;
+
+        public DisplayScaleContainer() {
+            RelativeSizeAxes = Axes.Both;
+        }
+
+        protected override void Update() {
+            base.Update();
+
+            float scale = NativeWindow.GetDpiScale(host.Window);
+
+            Scale = new Vector2(scale);
+            Size = new Vector2(1 / scale);
+        }
+    }
+
+    private DependencyContainer dependencies;
+
+    protected override IReadOnlyDependencyContainer CreateChildDependencies(IReadOnlyDependencyContainer parent) =>
+        dependencies = new DependencyContainer(base.CreateChildDependencies(parent));
 
     [BackgroundDependencyLoader]
     private void Load(FrameworkConfigManager config) {
+        base.Content.Add(Pamello);
+
+        // Shared store for cover images (texture + accent colour), resolvable via [Resolved].
+        dependencies.Cache(new CoverStore(Host));
+
         Resources.AddStore(new DllResourceStore(typeof(ExperimentsResources).Assembly));
 
         AddFont(Resources, @"Fonts/Torus/Torus-Regular");
