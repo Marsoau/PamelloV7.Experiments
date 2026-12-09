@@ -4,6 +4,7 @@ using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using PamelloV7.Wrapper;
 using PamelloV7.Wrapper.Entities;
+using PamelloV7.Wrapper.Entities.Base;
 using PamelloV7.Wrapper.Extensions;
 
 namespace PamelloV7.Experiments.Game.Components;
@@ -20,6 +21,17 @@ public partial class PamelloClientComponent : Component
     public Bindable<RemoteUser> User { get; } = new();
     public Bindable<RemotePlayer> SelectedPlayer { get; } = new();
     public Bindable<RemoteSong> CurrentSong { get; } = new();
+
+    /// <summary>
+    /// Calls <paramref name="handler"/> whenever any of the entities <paramref name="entities"/> returns (re-evaluated on
+    /// every update) changes on the server. Dispose the result when the caller goes away (e.g. in a drawable's Dispose):
+    /// the wrapper's own watches can never be removed.
+    /// </summary>
+    public PamelloWatch Watch(Action handler, Func<IRemoteEntity[]> entities) {
+        var watch = new PamelloWatch(handler, entities);
+        Client.Events.Watch(watch.Invoke, watch.Entities);
+        return watch;
+    }
 
     private void IsAuthorizedChanged(ValueChangedEvent<bool> e) {
         User.Value = Client.User;

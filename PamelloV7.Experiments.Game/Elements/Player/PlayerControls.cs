@@ -1,12 +1,14 @@
 using System;
 using System.Threading.Tasks;
 using osu.Framework.Allocation;
+using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Logging;
 using osuTK;
 using PamelloV7.Experiments.Game.Components;
 using PamelloV7.Wrapper.Extensions;
+using PamelloV7.Wrapper.Entities;
 
 namespace PamelloV7.Experiments.Game.Elements.Player;
 
@@ -21,6 +23,12 @@ public partial class PlayerControls : CompositeDrawable
 
     [Resolved]
     private PamelloClientComponent pamello { get; set; } = null!;
+
+    // Local copies, bound to the client's: osu!framework unbinds them when this is disposed (binding the client's
+    // bindables directly would keep this alive, and getting callbacks, after its screen is gone).
+    private readonly Bindable<RemotePlayer> selectedPlayer = new Bindable<RemotePlayer>();
+    private readonly Bindable<RemoteSong> currentSong = new Bindable<RemoteSong>();
+    private PamelloWatch watch;
 
     private PlayerButton skipButton = null!;
     private PlayerButton pauseButton = null!;
@@ -71,9 +79,11 @@ public partial class PlayerControls : CompositeDrawable
 
         // Buttons always reflect the server's state, re-read whenever it changes (whoever changed it).
         // Commands below only ask the server; their results are never used to update the buttons.
-        pamello.SelectedPlayer.BindValueChanged(_ => Schedule(updateState));
-        pamello.CurrentSong.BindValueChanged(_ => Schedule(updateState));
-        pamello.Client.Events.Watch(() => Schedule(updateState), () => [pamello.SelectedPlayer.Value]);
+        selectedPlayer.BindTo(pamello.SelectedPlayer);
+        currentSong.BindTo(pamello.CurrentSong);
+        selectedPlayer.BindValueChanged(_ => Schedule(updateState));
+        currentSong.BindValueChanged(_ => Schedule(updateState));
+        watch = pamello.Watch(() => Schedule(updateState), () => [pamello.SelectedPlayer.Value]);
 
         updateState();
     }
@@ -107,5 +117,10 @@ public partial class PlayerControls : CompositeDrawable
         catch (Exception e) {
             Logger.Error(e, $"Pamello: {name} failed");
         }
+    }
+
+    protected override void Dispose(bool isDisposing) {
+        watch?.Dispose();
+        base.Dispose(isDisposing);
     }
 }

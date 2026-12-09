@@ -8,6 +8,7 @@ using osu.Framework.Logging;
 using PamelloV7.Core.Audio;
 using PamelloV7.Experiments.Game.Components;
 using PamelloV7.Wrapper.Extensions;
+using PamelloV7.Wrapper.Entities;
 
 namespace PamelloV7.Experiments.Game.Elements.Player;
 
@@ -24,6 +25,12 @@ public partial class PlayerTimeline : CompositeDrawable
 
     [Resolved]
     private PamelloClientComponent pamello { get; set; } = null!;
+
+    // Local copies, bound to the client's: osu!framework unbinds them when this is disposed (binding the client's
+    // bindables directly would keep this alive, and getting callbacks, after its screen is gone).
+    private readonly Bindable<RemotePlayer> selectedPlayer = new Bindable<RemotePlayer>();
+    private readonly Bindable<RemoteSong> currentSong = new Bindable<RemoteSong>();
+    private PamelloWatch watch;
 
     private SpriteText passedText = null!;
     private SpriteText totalText = null!;
@@ -77,9 +84,11 @@ public partial class PlayerTimeline : CompositeDrawable
         accent.BindValueChanged(_ => updatePassedColour(), true);
 
         // Reflects the server's playback time, re-read whenever the player changes on the server.
-        pamello.SelectedPlayer.BindValueChanged(_ => Schedule(updateState));
-        pamello.CurrentSong.BindValueChanged(_ => Schedule(updateState));
-        pamello.Client.Events.Watch(() => Schedule(updateState), () => [pamello.SelectedPlayer.Value]);
+        selectedPlayer.BindTo(pamello.SelectedPlayer);
+        currentSong.BindTo(pamello.CurrentSong);
+        selectedPlayer.BindValueChanged(_ => Schedule(updateState));
+        currentSong.BindValueChanged(_ => Schedule(updateState));
+        watch = pamello.Watch(() => Schedule(updateState), () => [pamello.SelectedPlayer.Value]);
 
         updateState();
     }
@@ -151,5 +160,10 @@ public partial class PlayerTimeline : CompositeDrawable
     private partial class TimeText : SpriteText
     {
         protected override char[] FixedWidthExcludeCharacters => [':'];
+    }
+
+    protected override void Dispose(bool isDisposing) {
+        watch?.Dispose();
+        base.Dispose(isDisposing);
     }
 }

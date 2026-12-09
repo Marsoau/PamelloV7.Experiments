@@ -126,6 +126,9 @@ public partial class WindowButton : TouchButton
         iconContainer.RotateTo(rotation, duration, Easing.OutQuint);
     }
 
+    /// <summary>One of the title bar's icons (thin, round-ended strokes, centred), for use elsewhere too.</summary>
+    public static Drawable CreateIcon(WindowButtonIcon type) => createIcon(type);
+
     // Icons, in coordinates around the button's centre.
     private static Drawable createIcon(WindowButtonIcon type) => type switch
     {

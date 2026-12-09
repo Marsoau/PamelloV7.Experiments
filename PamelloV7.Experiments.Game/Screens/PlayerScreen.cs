@@ -1,38 +1,19 @@
 using osu.Framework.Graphics;
-using osu.Framework.Graphics.Containers;
-using osu.Framework.Graphics.Shapes;
-using osuTK;
-using osu.Framework.Screens;
 using PamelloV7.Experiments.Game.Elements.Player;
 
 namespace PamelloV7.Experiments.Game.Screens;
 
 /// <summary>
-/// The app's screen: the Figma "Player Component" on the dark background.
-/// Laid out at the minimum window size (player + 10px gap on each side) and scaled uniformly to fit the window,
-/// so it grows with the window; any leftover room on one axis is just background.
+/// The mini player tab: the Figma "Player Component", centred in the page area (which, at the app's layout size,
+/// leaves the 10px gap around it). Scaling is done for the whole app, not here.
 /// </summary>
-public partial class PlayerScreen : Screen
+public partial class PlayerScreen : SectionScreen
 {
-    private const float gap = 10;
-
     public PlayerScreen() {
-        InternalChildren = [
-            new Box
-            {
-                RelativeSizeAxes = Axes.Both,
-                Colour = PlayerColours.Background,
-            },
-            new DrawSizePreservingFillContainer
-            {
-                TargetDrawSize = new Vector2(400 + gap * 2, 152 + gap * 2),
-                Strategy = DrawSizePreservationStrategy.Minimum,
-                Child = new PlayerComponent
-                {
-                    Anchor = Anchor.Centre,
-                    Origin = Anchor.Centre,
-                },
-            },
-        ];
+        InternalChild = new PlayerComponent
+        {
+            Anchor = Anchor.Centre,
+            Origin = Anchor.Centre,
+        };
     }
 }

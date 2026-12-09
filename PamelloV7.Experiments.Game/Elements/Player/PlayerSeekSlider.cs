@@ -111,7 +111,21 @@ public partial class PlayerSeekSlider : CompositeDrawable
         if (progress == displayedTarget) return;
 
         displayedTarget = progress;
-        show(progress, animate ? move_duration : 0);
+
+        // Coming back after not being updated (its page was suspended under a popup, the window was minimised, ...):
+        // show where it is now instead of sliding there from where it was left.
+        bool wasAway = Clock.CurrentTime - lastUpdateTime > away_threshold;
+        show(progress, animate && !wasAway ? move_duration : 0);
+    }
+
+    /// <summary>How long without updates counts as "away" (a few frames' worth would still animate).</summary>
+    private const double away_threshold = 250;
+
+    private double lastUpdateTime = double.MinValue;
+
+    protected override void Update() {
+        base.Update();
+        lastUpdateTime = Clock.CurrentTime;
     }
 
     private void show(float progress, double duration) {

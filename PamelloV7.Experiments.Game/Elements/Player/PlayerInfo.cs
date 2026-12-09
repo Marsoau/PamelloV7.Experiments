@@ -7,6 +7,7 @@ using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
 using osuTK;
 using PamelloV7.Experiments.Game.Components;
+using PamelloV7.Experiments.Game.Screens;
 using PamelloV7.Wrapper;
 using PamelloV7.Wrapper.Entities;
 
@@ -23,6 +24,16 @@ public partial class PlayerInfo : CompositeDrawable
 
     [Resolved]
     private PamelloClientComponent pamello { get; set; } = null!;
+
+    // Local copies, bound to the client's: osu!framework unbinds them when this is disposed (binding the client's
+    // bindables directly would keep this alive, and getting callbacks, after its screen is gone).
+    private readonly Bindable<RemotePlayer> selectedPlayer = new Bindable<RemotePlayer>();
+    private readonly Bindable<RemoteSong> currentSong = new Bindable<RemoteSong>();
+    private PamelloWatch watch;
+
+    // Not there in the visual tests, which show the player on its own.
+    [Resolved(canBeNull: true)]
+    private PageStack pages { get; set; }
 
     private SongCover cover = null!;
     private SpriteText title = null!;
@@ -67,7 +78,12 @@ public partial class PlayerInfo : CompositeDrawable
                 RelativeSizeAxes = Axes.Both,
                 Padding = new MarginPadding(10),
                 Children = [
-                    cover = new SongCover(),
+                    // Tapping the cover opens the song's info page (placeholder trigger, to try popup pages out).
+                    new CoverButton
+                    {
+                        Action = openSongInfo,
+                        Child = cover = new SongCover(),
+                    },
                     // Figma "Player Text Container": fills what the cover leaves (+10 gap); top and bottom parts pushed apart.
                     new Container
                     {
@@ -136,9 +152,11 @@ public partial class PlayerInfo : CompositeDrawable
         cover.Accent.BindValueChanged(c => theme.Accent.Value = c.NewValue ?? PlayerColours.DefaultAccent, true);
 
         // Everything here reflects the server's state and is re-read whenever it changes, whoever changed it.
-        pamello.SelectedPlayer.BindValueChanged(_ => Schedule(updateState));
-        pamello.CurrentSong.BindValueChanged(_ => Schedule(updateState));
-        pamello.Client.Events.Watch(() => Schedule(updateState), () => [
+        selectedPlayer.BindTo(pamello.SelectedPlayer);
+        currentSong.BindTo(pamello.CurrentSong);
+        selectedPlayer.BindValueChanged(_ => Schedule(updateState));
+        currentSong.BindValueChanged(_ => Schedule(updateState));
+        watch = pamello.Watch(() => Schedule(updateState), () => [
             pamello.SelectedPlayer.Value,
             pamello.CurrentSong.Value,
             queueAdder.User,
@@ -242,6 +260,28 @@ public partial class PlayerInfo : CompositeDrawable
                 User = t.Result;
                 onLoaded();
             }));
+        }
+    }
+
+    protected override void Dispose(bool isDisposing) {
+        watch?.Dispose();
+        base.Dispose(isDisposing);
+    }
+
+    private void openSongInfo() {
+        // Only from the main page, and only for a song that's there.
+        if (pages?.CurrentPage is MainPage && currentSong.Value is { } song)
+            pages.Open(new SongInfoPage(song));
+    }
+
+    private partial class CoverButton : TouchButton
+    {
+        public Drawable Child {
+            set => AddInternal(value);
+        }
+
+        public CoverButton() {
+            AutoSizeAxes = Axes.Both;
         }
     }
 }

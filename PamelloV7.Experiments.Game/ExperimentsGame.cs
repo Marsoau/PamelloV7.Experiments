@@ -5,8 +5,10 @@ using osu.Framework.Allocation;
 using osu.Framework.Configuration;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Shapes;
 using osu.Framework.Logging;
-using osu.Framework.Screens;
+using PamelloV7.Experiments.Game.Elements.Navigation;
+using PamelloV7.Experiments.Game.Elements.Player;
 using PamelloV7.Experiments.Game.Elements.Window;
 using PamelloV7.Experiments.Game.Screens;
 
@@ -14,13 +16,16 @@ namespace PamelloV7.Experiments.Game;
 
 public partial class ExperimentsGame : ExperimentsGameBase
 {
-    // Content size, in Windows-scaled pixels (on a 150% monitor the real window is 1.5x these):
-    // the 400x152 player component plus a 10px gap on each side; it scales up to 4x.
-    // The title bar above it keeps its height (see windowSize).
-    public static readonly Size MinContentSize = new(420, 172);
+    // Content size, in Windows-scaled pixels (on a 150% monitor the real window is 1.5x these): the menu strip, then
+    // the 400x152 player component with a 10px gap around it. Everything in it is laid out at this size and scaled
+    // uniformly with the window, up to 4x. The title bar above it keeps its height (see windowSize).
+    public static readonly Size MinContentSize = new(420, (int)MenuBar.HEIGHT + 172);
     public static readonly Size MaxContentSize = new(MinContentSize.Width * 4, MinContentSize.Height * 4);
 
-    private ScreenStack screenStack;
+    /// <summary>The app's pages (the main one, and popups opened over it).</summary>
+    [Cached]
+    private readonly PageStack pages = new PageStack { RelativeSizeAxes = Axes.Both };
+
     private FrameworkConfigManager frameworkConfig;
 
     // DPI scale the window limits/size were last applied for; null until first applied.
@@ -35,7 +40,9 @@ public partial class ExperimentsGame : ExperimentsGameBase
     private void Load(FrameworkConfigManager config) {
         frameworkConfig = config;
 
-        // Title bar on top (its height follows Windows' border strip above it), the screen below.
+        // Title bar on top (window chrome, its height follows Windows' border strip above it), then the app's content:
+        // laid out at the minimum content size and scaled uniformly to fill the window (the app-wide scaling).
+        // The background is behind the pages, so opening / closing pages and switching tabs only crossfades content.
         Child = new GridContainer
         {
             RelativeSizeAxes = Axes.Both,
@@ -46,10 +53,40 @@ public partial class ExperimentsGame : ExperimentsGameBase
             Content = new[]
             {
                 new Drawable[] { new TitleBar() },
-                new Drawable[] { screenStack = new ScreenStack { RelativeSizeAxes = Axes.Both } },
+                new Drawable[]
+                {
+                    new Container
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Children = [
+                            new Box
+                            {
+                                RelativeSizeAxes = Axes.Both,
+                                Colour = PlayerColours.Background,
+                            },
+                            new DrawSizePreservingFillContainer
+                            {
+                                TargetDrawSize = new osuTK.Vector2(MinContentSize.Width, MinContentSize.Height),
+                                Strategy = DrawSizePreservationStrategy.Minimum,
+                                Child = new GridContainer
+                                {
+                                    RelativeSizeAxes = Axes.Both,
+                                    RowDimensions = [
+                                        new Dimension(GridSizeMode.AutoSize),
+                                        new Dimension(),
+                                    ],
+                                    Content = new[]
+                                    {
+                                        new Drawable[] { new MenuBar() },
+                                        new Drawable[] { pages },
+                                    },
+                                },
+                            },
+                        ],
+                    },
+                },
             },
         };
-
         // Our own title bar replaces the native one. Done before sizing the window, so the sizes below are exact.
         if (!WindowChrome.Install(NativeWindow.GetHandle(Host.Window)))
             Logger.Log("Couldn't replace the native title bar.", level: LogLevel.Important);
@@ -81,7 +118,7 @@ public partial class ExperimentsGame : ExperimentsGameBase
         if (!NativeTouchInput.Install(Host))
             Logger.Log("Couldn't take over touch input; touching the window will move the cursor.", level: LogLevel.Important);
 
-        screenStack.Push(new PlayerScreen());
+        pages.Push(new MainPage());
 
         connectToPamello();
     }

@@ -1,7 +1,8 @@
 using NUnit.Framework;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
-using osu.Framework.Screens;
+using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Shapes;
 using PamelloV7.Experiments.Game.Components;
 using PamelloV7.Experiments.Game.Elements.Player;
 using PamelloV7.Experiments.Game.Screens;
@@ -19,7 +20,9 @@ public partial class TestScenePlayerScreen : ExperimentsTestScene
     private PlayerTheme theme { get; set; } = null!;
 
     public TestScenePlayerScreen() {
-        Add(new ScreenStack(new PlayerScreen()) { RelativeSizeAxes = Axes.Both });
+        // Screens don't draw a background themselves (the game does, behind them).
+        Add(new Box { RelativeSizeAxes = Axes.Both, Colour = PlayerColours.Background });
+        Add(new PlayerScreen { State = { Value = Visibility.Visible } });
     }
 
     [Test]
