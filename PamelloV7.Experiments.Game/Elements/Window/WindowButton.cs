@@ -12,7 +12,8 @@ namespace PamelloV7.Experiments.Game.Elements.Window;
 /// <summary>
 /// Title bar button, in the player buttons' style: 20px high, radius 8, inset background that lightens on hover.
 /// The close button lights up in the fixed "warning" red instead (not the accent: closing isn't a primary action).
-/// A toggle button (<see cref="Active"/>) is white with a dark icon while on, and looks like the others while off.
+/// A toggle button (<see cref="Active"/>) is white (or green, <see cref="PositiveWhenActive"/>) with a dark icon while on,
+/// and looks like the others while off.
 /// Icons are the app's <see cref="LineIcons"/>: thin, round-ended strokes, all the same weight and soft.
 /// </summary>
 public partial class WindowButton : TouchButton
@@ -37,6 +38,9 @@ public partial class WindowButton : TouchButton
 
     /// <summary>Toggle state. Only toggle buttons change it; it's off for the others.</summary>
     public readonly BindableBool Active = new BindableBool();
+
+    /// <summary>Lights up in <see cref="PlayerColours.Positive"/> green while on, instead of white.</summary>
+    public bool PositiveWhenActive { get; init; }
 
     public LineIcon Icon {
         get => icon ?? LineIcon.Minimise;
@@ -107,6 +111,7 @@ public partial class WindowButton : TouchButton
             updateColours(transition_duration);
             updateIconRotation(toggle_duration);
         }, true);
+        Enabled.BindValueChanged(_ => updateColours(transition_duration));
         FinishTransforms(true);
     }
 
@@ -120,18 +125,34 @@ public partial class WindowButton : TouchButton
         updateColours(transition_duration);
     }
 
-    protected override void OnPressed() => content.ScaleTo(0.92f, 600, Easing.OutQuint);
+    protected override void OnPressed() {
+        if (Enabled.Value)
+            content.ScaleTo(0.92f, 600, Easing.OutQuint);
+    }
 
     protected override void OnReleased() => content.ScaleTo(1, 600, Easing.OutElastic);
 
+    /// <summary>
+    /// Disabled: the player buttons' inactive look (raised background, grey icon), with no hover or toggle state.
+    /// </summary>
     private void updateColours(double duration) {
-        var colour = Active.Value ? (IsHovered ? PlayerColours.Progress : PlayerColours.TextPrimary)
-            : !IsHovered ? PlayerColours.Inset
+        bool enabled = Enabled.Value;
+        bool hovered = enabled && IsHovered;
+        bool active = enabled && Active.Value;
+
+        var colour = !enabled ? PlayerColours.Raised
+            : active && PositiveWhenActive ? (hovered ? PlayerColours.PositiveHover : PlayerColours.Positive)
+            : active ? (hovered ? PlayerColours.Progress : PlayerColours.TextPrimary)
+            : !hovered ? PlayerColours.Inset
             : isDanger ? PlayerColours.Danger
             : PlayerColours.InsetHover;
 
+        var iconColour = !enabled ? PlayerColours.TextInactive
+            : active ? PlayerColours.Background
+            : PlayerColours.TextPrimary;
+
         background.FadeColour(colour, duration, Easing.OutQuint);
-        iconContainer.FadeColour(Active.Value ? PlayerColours.Background : PlayerColours.TextPrimary, duration, Easing.OutQuint);
+        iconContainer.FadeColour(iconColour, duration, Easing.OutQuint);
     }
 
     /// <summary>The pin stands upright while pinned and leans over while not.</summary>

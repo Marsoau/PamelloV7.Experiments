@@ -55,6 +55,12 @@ public static class PlayerColours
     /// <summary>Fixed "warning / destructive" red (e.g. the close button). Unlike the accent, never changes.</summary>
     public static readonly Colour4 Danger = Colour4.FromHex("C2474A");
 
+    /// <summary>Fixed "on" green for toggles that switch something live (e.g. the speaker). Never changes.</summary>
+    public static readonly Colour4 Positive = Colour4.FromHex("4CAF6A");
+
+    /// <summary><see cref="Positive"/> while hovered: a step lighter.</summary>
+    public static readonly Colour4 PositiveHover = Colour4.FromHex("6CC487");
+
     /// <summary>Played part of the time slider. (Figma: DEDEDE)</summary>
     public static readonly Colour4 Progress = Colour4.FromHex("DEDEDE");
 }

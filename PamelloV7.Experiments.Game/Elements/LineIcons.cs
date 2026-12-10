@@ -19,6 +19,9 @@ public enum LineIcon
     Reverse,
     NoLeftovers,
     FeedRandom,
+
+    // Player actions.
+    Speaker,
 }
 
 /// <summary>
@@ -101,9 +104,40 @@ public static class LineIcons
             (new Vector2(0, 0), new Vector2(0, 0)),
             (new Vector2(1.75f, 1.75f), new Vector2(1.75f, 1.75f))),
 
-        _ => lines(stroke,            (new Vector2(-3.5f, -3.5f), new Vector2(3.5f, 3.5f)),
+        // Speaker: a small box, the cone opening to the right, and two round sound waves around it.
+        LineIcon.Speaker => lines(stroke, [
+            (new Vector2(-4.5f, -1.25f), new Vector2(-2.75f, -1.25f)),
+            (new Vector2(-2.75f, -1.25f), new Vector2(-0.25f, -3.5f)),
+            (new Vector2(-0.25f, -3.5f), new Vector2(-0.25f, 3.5f)),
+            (new Vector2(-0.25f, 3.5f), new Vector2(-2.75f, 1.25f)),
+            (new Vector2(-2.75f, 1.25f), new Vector2(-4.5f, 1.25f)),
+            (new Vector2(-4.5f, 1.25f), new Vector2(-4.5f, -1.25f)),
+            .. arc(new Vector2(-0.25f, 0), 2.5f, 50, 6),
+            .. arc(new Vector2(-0.25f, 0), 4.75f, 50, 10),
+        ]),
+
+        _ => lines(stroke,
+            (new Vector2(-3.5f, -3.5f), new Vector2(3.5f, 3.5f)),
             (new Vector2(-3.5f, 3.5f), new Vector2(3.5f, -3.5f))),
     };
+
+    /// <summary>
+    /// An arc opening to the right, from -<paramref name="halfAngle"/> to +<paramref name="halfAngle"/> degrees,
+    /// as short straight segments (their round ends make it read as a smooth curve).
+    /// </summary>
+    private static (Vector2 from, Vector2 to)[] arc(Vector2 centre, float radius, float halfAngle, int segments) {
+        var result = new (Vector2, Vector2)[segments];
+
+        Vector2 pointAt(int i) {
+            float angle = (-halfAngle + 2 * halfAngle * i / segments) * MathF.PI / 180;
+            return centre + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * radius;
+        }
+
+        for (int i = 0; i < segments; i++)
+            result[i] = (pointAt(i), pointAt(i + 1));
+
+        return result;
+    }
 
     private static Container lines(float stroke, params (Vector2 from, Vector2 to)[] segments) {
         var container = new Container { Anchor = Anchor.Centre, Origin = Anchor.Centre };

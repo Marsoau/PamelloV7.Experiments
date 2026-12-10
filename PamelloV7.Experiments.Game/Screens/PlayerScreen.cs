@@ -32,11 +32,12 @@ public partial class PlayerScreen : SectionScreen
     private readonly Container dropHighlight;
     private readonly Box dropTint;
 
+    /// <summary>Between the card and the actions strip under it.</summary>
+    private const float gap = 10;
+
     public PlayerScreen() {
-        InternalChild = card = new Container
+        card = new Container
         {
-            Anchor = Anchor.Centre,
-            Origin = Anchor.Centre,
             AutoSizeAxes = Axes.Both,
             Children = [
                 new PlayerComponent(),
@@ -55,6 +56,17 @@ public partial class PlayerScreen : SectionScreen
                     },
                 },
             ],
+        };
+
+        // The card with the actions strip under it, centred together.
+        InternalChild = new FillFlowContainer
+        {
+            Anchor = Anchor.Centre,
+            Origin = Anchor.Centre,
+            AutoSizeAxes = Axes.Both,
+            Direction = FillDirection.Vertical,
+            Spacing = new Vector2(gap),
+            Children = [card, new PlayerActions()],
         };
     }
 

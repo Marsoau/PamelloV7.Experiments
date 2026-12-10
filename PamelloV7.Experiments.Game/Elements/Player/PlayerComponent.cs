@@ -9,8 +9,10 @@ namespace PamelloV7.Experiments.Game.Elements.Player;
 /// </summary>
 public partial class PlayerComponent : CompositeDrawable
 {
+    public const float WIDTH = 400;
+
     public PlayerComponent() {
-        Width = 400;
+        Width = WIDTH;
         AutoSizeAxes = Axes.Y;
         Masking = true;
         CornerRadius = 10;

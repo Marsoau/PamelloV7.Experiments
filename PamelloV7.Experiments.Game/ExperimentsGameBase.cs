@@ -24,6 +24,10 @@ public partial class ExperimentsGameBase : osu.Framework.Game
     [Cached]
     protected readonly PamelloClientComponent Pamello = new();
 
+    // Listening to the selected player through an internet speaker (the player strip's speaker toggle).
+    [Cached]
+    protected readonly SpeakerListener Speaker = new();
+
     // Live-changeable player colours (e.g. the accent), resolvable via [Resolved] / load parameters.
     [Cached]
     protected readonly PlayerTheme Theme = new();
@@ -75,6 +79,7 @@ public partial class ExperimentsGameBase : osu.Framework.Game
     [BackgroundDependencyLoader]
     private void Load(FrameworkConfigManager config) {
         base.Content.Add(Pamello);
+        base.Content.Add(Speaker);
 
         // Shared store for cover images (texture + accent colour), resolvable via [Resolved].
         dependencies.Cache(new CoverStore(Host));
