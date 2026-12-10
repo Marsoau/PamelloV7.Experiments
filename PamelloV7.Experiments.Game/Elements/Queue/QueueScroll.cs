@@ -139,68 +139,207 @@ public partial class QueueScroll : ScrollContainer<Drawable>
         ScrollTo(Clamp(centre - DisplayableContent / 2), animated);
     }
 
-    // --- scrollbar ---
+    // --- scrollbar (Figma "Scrallbar") ---
 
-    protected override ScrollbarContainer CreateScrollbar(Direction direction) => new SlimScrollbar(direction);
+    /// <summary>Width the scrollbar takes at the right, its padding included. The content should leave this free.</summary>
+    public const float SCROLLBAR_WIDTH = scrollbar_padding * 2 + thumb_width;
 
-    /// <summary>A slim pill (osu!'s song list's, in the player's greys), wider and lighter while hovered or dragged.</summary>
-    private partial class SlimScrollbar : ScrollbarContainer
-    {
-        private const float width = 3;
-        private const float expanded_width = 6;
-        private const double transition_duration = 150;
+    private const float scrollbar_padding = 8;
+    private const float scrollbar_vertical_padding = 10;
+    private const float thumb_width = 8;
+    private const float track_width = 4;
 
-        private readonly Box box;
+    /// <summary>The scrollbar's colours (<see cref="ScrollbarColours.Dark"/> by default).</summary>
+    public ScrollbarColours Colours { get; init; } = ScrollbarColours.Dark;
 
-        protected override float MinimumDimSize => expanded_width * 3;
+    private Drawable track;
 
-        public SlimScrollbar(Direction direction)
-            : base(direction) {
-            Size = new Vector2(expanded_width);
-            // Centred in the list's scrollbar gutter.
-            Margin = new MarginPadding { Right = (QueueList.SCROLLBAR_GUTTER - expanded_width) / 2 };
+    private Thumb thumb => (Thumb)Scrollbar;
 
+    protected override ScrollbarContainer CreateScrollbar(Direction direction) => new Thumb(direction);
+
+    protected override void LoadComplete() {
+        base.LoadComplete();
+
+        thumb.Colours = Colours;
+
+        // The thin track the thumb runs along, behind it (and only there when the thumb is).
+        AddInternal(track = new Container
+        {
+            Anchor = Anchor.TopRight,
+            Origin = Anchor.TopCentre,
+            RelativeSizeAxes = Axes.Y,
+            Width = track_width,
+            X = -(scrollbar_padding + thumb_width / 2),
+            Padding = new MarginPadding { Vertical = scrollbar_vertical_padding },
+            Depth = float.MaxValue,
             Child = new CircularContainer
             {
-                Anchor = Anchor.TopRight,
-                Origin = Anchor.TopRight,
                 RelativeSizeAxes = Axes.Both,
-                Width = width / expanded_width,
                 Masking = true,
-                Child = box = new Box
+                Child = new Box
                 {
                     RelativeSizeAxes = Axes.Both,
-                    Colour = PlayerColours.Track,
+                    Colour = Colours.Track,
                 },
+            },
+        });
+    }
+
+    protected override void UpdateAfterChildren() {
+        base.UpdateAfterChildren();
+
+        if (track != null) track.Alpha = Scrollbar.Alpha;
+
+        // Pulled past an end: the thumb squashes against that end, by half as much as the list is pulled
+        // (enough to feel; a full-length squash flattened it to a dot on an ordinary pull).
+        const float squash_ratio = 0.5f;
+        double overscroll = Current < 0 ? -Current : Current > ScrollableExtent ? Current - ScrollableExtent : 0;
+        thumb.Squash((float)overscroll * squash_ratio, atEnd: Current > 0);
+    }
+
+    // --- grabbing the thumb by touch (the mouse grabs it the framework's way) ---
+
+    private float thumbGrabOffset;
+    private bool thumbGrabbed;
+
+    /// <summary>
+    /// Whether a touch at a screen-space position takes the thumb: anywhere across the scrollbar's width,
+    /// along the thumb (a bit beyond its ends too, since it's small for a finger).
+    /// </summary>
+    public bool IsOverThumb(Vector2 screenSpacePosition) {
+        if (Scrollbar.Alpha <= 0) return false;
+
+        var local = ToLocalSpace(screenSpacePosition);
+        const float leeway = 8;
+
+        return local.X >= DrawWidth - SCROLLBAR_WIDTH && local.X <= DrawWidth
+               && local.Y >= Scrollbar.Y - leeway && local.Y <= Scrollbar.Y + Scrollbar.DrawHeight + leeway;
+    }
+
+    public void GrabThumb(Vector2 screenSpacePosition) {
+        Halt();
+        thumbGrabbed = true;
+        thumbGrabOffset = ToLocalSpace(screenSpacePosition).Y - Scrollbar.Y;
+        thumb.Grabbed = true;
+    }
+
+    public void DragThumbTo(Vector2 screenSpacePosition) {
+        if (!thumbGrabbed) return;
+
+        OnUserScroll(Clamp(FromScrollbarPosition(ToLocalSpace(screenSpacePosition).Y - thumbGrabOffset)), false);
+    }
+
+    public void ReleaseThumb() {
+        thumbGrabbed = false;
+        thumb.Grabbed = false;
+    }
+
+    // The thumb moves within the vertical padding (like osu!'s song list's scrollbar), and stays in the track past either end.
+
+    protected override float ToScrollbarPosition(double scrollPosition) {
+        if (ScrollableExtent <= 0) return scrollbar_vertical_padding;
+
+        double fraction = Math.Clamp(scrollPosition / ScrollableExtent, 0, 1);
+        return (float)(scrollbar_vertical_padding + (ScrollbarMovementExtent - scrollbar_vertical_padding * 2) * fraction);
+    }
+
+    protected override float FromScrollbarPosition(float scrollbarPosition) {
+        double movement = ScrollbarMovementExtent - scrollbar_vertical_padding * 2;
+        if (movement <= 0) return 0;
+
+        return (float)(ScrollableExtent * ((scrollbarPosition - scrollbar_vertical_padding) / movement));
+    }
+
+    /// <summary>The scrollbar's thumb: an 8 wide pill over the 4 wide track, lighter while hovered or held.</summary>
+    private partial class Thumb : ScrollbarContainer
+    {
+        private const double transition_duration = 150;
+
+        private readonly Container pill;
+        private readonly Box box;
+
+        private ScrollbarColours colours = ScrollbarColours.Dark;
+        private bool grabbed;
+
+        protected override float MinimumDimSize => thumb_width * 3;
+
+        public ScrollbarColours Colours {
+            set {
+                colours = value;
+                updateState(0);
+            }
+        }
+
+        /// <summary>Held by a finger (the mouse counts through <see cref="Drawable.IsDragged"/>).</summary>
+        public bool Grabbed {
+            set {
+                grabbed = value;
+                updateState(transition_duration);
+            }
+        }
+
+        public Thumb(Direction direction)
+            : base(direction) {
+            Anchor = Anchor.TopRight;
+            Origin = Anchor.TopRight;
+            Width = thumb_width;
+            Margin = new MarginPadding { Right = scrollbar_padding };
+
+            Child = pill = new CircularContainer
+            {
+                RelativeSizeAxes = Axes.Both,
+                Masking = true,
+                Child = box = new Box { RelativeSizeAxes = Axes.Both },
             };
         }
 
-        public override void ResizeTo(float val, int duration = 0, Easing easing = Easing.None) =>
-            this.ResizeTo(new Vector2(expanded_width) { [(int)ScrollDirection] = val }, duration, easing);
+        /// <summary>The framework sizes the thumb relative to the whole height; it runs within the padding, so scale it to that.</summary>
+        public override void ResizeTo(float val, int duration = 0, Easing easing = Easing.None) {
+            float height = Parent?.DrawHeight ?? 0;
+            float available = height > 0 ? (height - scrollbar_vertical_padding * 2) / height : 1;
+
+            this.ResizeHeightTo(val * available, duration, easing);
+        }
+
+        /// <summary>Shortens the visible pill by <paramref name="amount"/>, keeping it against the top or bottom (down to a dot).</summary>
+        public void Squash(float amount, bool atEnd) {
+            float height = DrawHeight;
+            if (height <= 0) return;
+
+            pill.Anchor = pill.Origin = atEnd ? Anchor.BottomCentre : Anchor.TopCentre;
+            pill.Height = Math.Clamp((height - amount) / height, Math.Min(thumb_width / height, 1), 1);
+        }
 
         protected override bool OnHover(HoverEvent e) {
-            updateState();
+            updateState(transition_duration);
             return true;
         }
 
-        protected override void OnHoverLost(HoverLostEvent e) => updateState();
+        protected override void OnHoverLost(HoverLostEvent e) => updateState(transition_duration);
 
         protected override bool OnDragStart(DragStartEvent e) {
             bool started = base.OnDragStart(e);
-            updateState();
+            updateState(transition_duration);
             return started;
         }
 
         protected override void OnDragEnd(DragEndEvent e) {
             base.OnDragEnd(e);
-            updateState();
+            updateState(transition_duration);
         }
 
-        private void updateState() {
-            bool active = IsHovered || IsDragged;
-
-            box.FadeColour(active ? PlayerColours.TextSecondary : PlayerColours.Track, transition_duration, Easing.OutQuint);
-            box.Parent!.ResizeWidthTo(active ? 1 : width / expanded_width, transition_duration, Easing.OutQuint);
-        }
+        private void updateState(double duration) =>
+            box.FadeColour(IsHovered || IsDragged || grabbed ? colours.Hover : colours.Thumb, duration, Easing.OutQuint);
     }
+}
+
+/// <summary>Colour sets for <see cref="QueueScroll"/>'s scrollbar.</summary>
+public sealed record ScrollbarColours(Colour4 Track, Colour4 Thumb, Colour4 Hover)
+{
+    /// <summary>The Figma design's greys (Black 4 track, Black 6 thumb), as lifted in <see cref="PlayerColours"/>.</summary>
+    public static readonly ScrollbarColours MediumLight = new(PlayerColours.Raised, PlayerColours.Track, PlayerColours.TextInactive);
+
+    /// <summary>Darker: the track like an off toggle, the thumb like the player card behind the timeline, hovered like a toggle.</summary>
+    public static readonly ScrollbarColours Dark = new(PlayerColours.Inset, PlayerColours.Card, PlayerColours.InsetHover);
 }

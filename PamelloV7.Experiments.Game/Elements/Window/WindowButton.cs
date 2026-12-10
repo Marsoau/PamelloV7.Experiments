@@ -2,6 +2,7 @@ using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
+using osu.Framework.Graphics.Sprites;
 using osu.Framework.Input.Events;
 using osuTK;
 using PamelloV7.Experiments.Game.Elements.Player;
@@ -23,7 +24,10 @@ public partial class WindowButton : TouchButton
     /// <summary>Duration of the pin icon's turn when toggled (eased, like the rest of the UI's value changes).</summary>
     private const double toggle_duration = 750;
 
-    private readonly bool isClose;
+    /// <summary>Lights up in the "warning" red when hovered (close, delete, ...).</summary>
+    private readonly bool isDanger;
+
+    private readonly SpriteText textLabel;
 
     private readonly Container content;
     private readonly Box background;
@@ -44,8 +48,31 @@ public partial class WindowButton : TouchButton
         }
     }
 
-    public WindowButton(LineIcon icon) {
-        isClose = icon == LineIcon.Close;
+    /// <summary>A text button in the same style (Inter SemiBold 12, like the player's buttons).</summary>
+    public WindowButton(string text, bool danger = false)
+        : this((LineIcon?)null, danger) {
+        iconContainer.Child = textLabel = new SpriteText
+        {
+            Anchor = Anchor.Centre,
+            Origin = Anchor.Centre,
+            Font = new FontUsage("Inter", 12, "SemiBold"),
+            Text = text,
+        };
+    }
+
+    public WindowButton(LineIcon icon)
+        : this((LineIcon?)icon, icon == LineIcon.Close) {
+    }
+
+    /// <summary>The text of a text button.</summary>
+    public string Text {
+        set {
+            if (textLabel != null) textLabel.Text = value;
+        }
+    }
+
+    private WindowButton(LineIcon? icon, bool danger) {
+        isDanger = danger;
         Size = new Vector2(WIDTH, TitleBar.BUTTON_HEIGHT);
 
         AddInternal(content = new Container
@@ -70,7 +97,7 @@ public partial class WindowButton : TouchButton
             ],
         });
 
-        Icon = icon;
+        if (icon is { } i) Icon = i;
     }
 
     protected override void LoadComplete() {
@@ -100,7 +127,7 @@ public partial class WindowButton : TouchButton
     private void updateColours(double duration) {
         var colour = Active.Value ? (IsHovered ? PlayerColours.Progress : PlayerColours.TextPrimary)
             : !IsHovered ? PlayerColours.Inset
-            : isClose ? PlayerColours.Danger
+            : isDanger ? PlayerColours.Danger
             : PlayerColours.InsetHover;
 
         background.FadeColour(colour, duration, Easing.OutQuint);

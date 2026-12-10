@@ -7,7 +7,6 @@ using osu.Framework.Graphics.Shapes;
 using osu.Framework.Platform;
 using osuTK;
 using PamelloV7.Experiments.Game.Elements.Player;
-using WindowState = osu.Framework.Platform.WindowState;
 
 namespace PamelloV7.Experiments.Game.Elements.Window;
 
@@ -67,15 +66,14 @@ public partial class TitleBar : CompositeDrawable
                 Direction = FillDirection.Horizontal,
                 Spacing = new Vector2(PADDING),
                 Children = [
+                    // Native window commands: Windows keeps track of the restored size and position.
                     new WindowButton(LineIcon.Minimise)
                     {
-                        Action = () => host.Window.WindowState = WindowState.Minimised,
+                        Action = () => NativeWindow.Minimise(host.Window),
                     },
                     maximiseButton = new WindowButton(LineIcon.Maximise)
                     {
-                        Action = () => host.Window.WindowState = host.Window.WindowState == WindowState.Maximised
-                            ? WindowState.Normal
-                            : WindowState.Maximised,
+                        Action = () => NativeWindow.ToggleMaximised(host.Window),
                     },
                     new WindowButton(LineIcon.Close)
                     {
@@ -103,7 +101,7 @@ public partial class TitleBar : CompositeDrawable
         // The border strip above us acts as our top padding; buttons sit 6px from the bottom.
         Height = DrawnHeight(WindowChrome.TopBorderHeight, NativeWindow.GetDpiScale(host.Window));
 
-        maximiseButton.Icon = host.Window?.WindowState == WindowState.Maximised ? LineIcon.Restore : LineIcon.Maximise;
+        maximiseButton.Icon = NativeWindow.IsMaximised(host.Window) ? LineIcon.Restore : LineIcon.Maximise;
 
         // Screen space here = the window's client pixels. The caption is the bar between the buttons (minus a gap next to them).
         float gap = PADDING * (ScreenSpaceDrawQuad.Width / DrawWidth);

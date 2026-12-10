@@ -1,3 +1,4 @@
+using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
@@ -22,6 +23,22 @@ public partial class MenuButton : TouchButton
 
     /// <summary>Whether this is the tab shown. Stays off for the close button.</summary>
     public readonly BindableBool Active = new BindableBool();
+
+    /// <summary>
+    /// Like a browser tab: something dragged in from another app and held over the button lights it up, and after
+    /// <see cref="spring_delay"/> clicks it (switching to the tab), so it can be dropped on what that tab shows.
+    /// </summary>
+    public bool SpringLoaded { get; init; }
+
+    private const double spring_delay = 500;
+
+    // Not there in the visual tests.
+    [Resolved(canBeNull: true)]
+    private ExternalTextDrop textDrop { get; set; }
+
+    private bool dragOver;
+    private double dragOverSince;
+    private bool sprung;
 
     private readonly Box background;
     private readonly Drawable label;
@@ -78,8 +95,30 @@ public partial class MenuButton : TouchButton
         updateState();
     }
 
+    protected override void Update() {
+        base.Update();
+
+        if (!SpringLoaded) return;
+
+        bool over = Enabled.Value && textDrop?.IsDragging == true && ReceivePositionalInputAt(textDrop.DragPosition);
+
+        if (over != dragOver) {
+            dragOver = over;
+            dragOverSince = Time.Current;
+            sprung = false;
+            updateState();
+        }
+
+        // Held there long enough: open it (once per visit).
+        if (dragOver && !sprung && Time.Current - dragOverSince >= spring_delay) {
+            sprung = true;
+            if (!Active.Value) TriggerClick();
+        }
+    }
+
     private void updateState() {
         background.FadeTo(Active.Value ? 1 : 0, transition_duration, Easing.OutQuint);
-        label.FadeColour(Active.Value ? PlayerColours.TextPrimary : IsHovered ? PlayerColours.TextHover : PlayerColours.TextSecondary, transition_duration, Easing.OutQuint);
+        label.FadeColour(Active.Value ? PlayerColours.TextPrimary : IsHovered || dragOver ? PlayerColours.TextHover : PlayerColours.TextSecondary,
+            transition_duration, Easing.OutQuint);
     }
 }

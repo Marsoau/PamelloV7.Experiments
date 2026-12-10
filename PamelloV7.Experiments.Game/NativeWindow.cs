@@ -32,6 +32,33 @@ public static class NativeWindow
         return window.Scale > 0 ? window.Scale : 1;
     }
 
+    /// <summary>DPI of the monitor at a screen point (physical pixels); 96 if unknown.</summary>
+    public static uint GetDpiAt(System.Drawing.Point point) {
+        if (!OperatingSystem.IsWindows()) return 96;
+
+        IntPtr monitor = MonitorFromPoint(new POINT { X = point.X, Y = point.Y }, MONITOR_DEFAULTTONEAREST);
+        return monitor != IntPtr.Zero && GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, out uint dpi, out _) == 0 && dpi > 0 ? dpi : 96;
+    }
+
+    /// <summary>Whether the window is maximised (asks Windows, so it's right even mid-transition).</summary>
+    public static bool IsMaximised(IWindow window) =>
+        OperatingSystem.IsWindows() && GetHandle(window) is var handle && handle != IntPtr.Zero && IsZoomed(handle);
+
+    /// <summary>Minimises the window, the same way its taskbar button / a native minimise button does.</summary>
+    public static void Minimise(IWindow window) => sysCommand(window, SC_MINIMIZE);
+
+    /// <summary>Maximises the window, or restores it if it's maximised, the same way a native maximise button does.</summary>
+    public static void ToggleMaximised(IWindow window) => sysCommand(window, IsMaximised(window) ? SC_RESTORE : SC_MAXIMIZE);
+
+    // Windows handles these itself (remembering the restored size and position), instead of osu!framework re-applying its saved ones.
+    private static void sysCommand(IWindow window, int command) {
+        if (!OperatingSystem.IsWindows()) return;
+
+        IntPtr handle = GetHandle(window);
+        if (handle != IntPtr.Zero)
+            PostMessage(handle, WM_SYSCOMMAND, new IntPtr(command), IntPtr.Zero);
+    }
+
     /// <summary>
     /// Makes the window never become the active/foreground window when clicked or touched
     /// (like the on-screen keyboard), so whatever window had focus keeps it. Also keeps it above other windows.
@@ -158,6 +185,26 @@ public static class NativeWindow
     private const uint SWP_NOACTIVATE = 0x0010;
     private const uint WM_WINDOWPOSCHANGING = 0x0046;
     private const uint SWP_FRAMECHANGED = 0x0020;
+    private const uint WM_SYSCOMMAND = 0x0112;
+    private const int SC_MINIMIZE = 0xF020;
+    private const int SC_MAXIMIZE = 0xF030;
+    private const int SC_RESTORE = 0xF120;
+    private const uint MONITOR_DEFAULTTONEAREST = 2;
+    private const int MDT_EFFECTIVE_DPI = 0;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsZoomed(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(POINT point, uint flags);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 
 namespace PamelloV7.Experiments.Game;
@@ -21,21 +21,12 @@ public static class WindowMessageHook
     public delegate void ResultFilter(uint msg, IntPtr wParam, IntPtr lParam, ref IntPtr result);
 
     /// <summary>
-    /// Whether the user is currently dragging or resizing the window (between WM_ENTERSIZEMOVE and WM_EXITSIZEMOVE).
+    /// Return a result to handle the message yourself (SDL and Windows' default handling won't see it), or null to pass it on.
+    /// Runs on the window's thread.
     /// </summary>
-    public static bool InMoveSizeLoop => inMoveSizeLoop;
-
-    private static volatile bool inMoveSizeLoop;
-
-    /// <summary>
-    /// Raised on the window's thread right when the user lets go after dragging/resizing the window,
-    /// before osu!framework processes the window events that piled up during the drag.
-    /// </summary>
-    public static event Action MoveSizeEnded;
+    public delegate IntPtr? MessageHandler(uint msg, IntPtr wParam, IntPtr lParam);
 
     private const int GWLP_WNDPROC = -4;
-    private const uint WM_ENTERSIZEMOVE = 0x0231;
-    private const uint WM_EXITSIZEMOVE = 0x0232;
 
     private delegate IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
@@ -44,6 +35,16 @@ public static class WindowMessageHook
     private static IntPtr originalWndProc;
     private static MessageFilter filters;
     private static ResultFilter resultFilters;
+    private static MessageHandler handlers;
+
+    /// <summary>Subclasses the window (once) and adds a <see cref="MessageHandler"/>.</summary>
+    /// <returns>Whether the hook is installed.</returns>
+    public static bool AddHandler(IntPtr handle, MessageHandler handler) {
+        if (!Install(handle)) return false;
+
+        handlers += handler;
+        return true;
+    }
 
     /// <summary>Subclasses the window (once) and adds a <see cref="ResultFilter"/>.</summary>
     /// <returns>Whether the hook is installed.</returns>
@@ -76,17 +77,10 @@ public static class WindowMessageHook
     }
 
     private static IntPtr hook(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam) {
-        if (msg == WM_ENTERSIZEMOVE) {
-            inMoveSizeLoop = true;
-        }
-        else if (msg == WM_EXITSIZEMOVE) {
-            inMoveSizeLoop = false;
-
-            try {
-                MoveSizeEnded?.Invoke();
-            }
-            catch (Exception e) {
-                osu.Framework.Logging.Logger.Error(e, "WindowMessageHook: MoveSizeEnded handler failed");
+        if (handlers != null) {
+            foreach (MessageHandler handler in handlers.GetInvocationList()) {
+                if (handler(msg, wParam, lParam) is { } handled)
+                    return handled;
             }
         }
 

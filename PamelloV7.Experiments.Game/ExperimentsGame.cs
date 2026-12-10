@@ -1,12 +1,17 @@
-using System;
+﻿using System;
 using System.Drawing;
+using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Reflection;
 using osu.Framework.Allocation;
+using osu.Framework.Bindables;
 using osu.Framework.Configuration;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Logging;
+using osu.Framework.Platform;
 using PamelloV7.Experiments.Game.Elements.Navigation;
 using PamelloV7.Experiments.Game.Elements.Player;
 using PamelloV7.Experiments.Game.Elements.Window;
@@ -18,9 +23,8 @@ public partial class ExperimentsGame : ExperimentsGameBase
 {
     // Content size, in Windows-scaled pixels (on a 150% monitor the real window is 1.5x these): the menu strip, then
     // the 400x152 player component with a 10px gap around it. Everything in it is laid out at this size and scaled
-    // uniformly with the window, up to 4x. The title bar above it keeps its height (see windowSize).
+    // uniformly with the window. The title bar above it keeps its height (see WindowSizing).
     public static readonly Size MinContentSize = new(420, (int)MenuBar.HEIGHT + 172);
-    public static readonly Size MaxContentSize = new(MinContentSize.Width * 4, MinContentSize.Height * 4);
 
     /// <summary>The app's pages (the main one, and popups opened over it).</summary>
     [Cached]
@@ -31,9 +35,6 @@ public partial class ExperimentsGame : ExperimentsGameBase
     private readonly ExternalTextDrop textDrop = new ExternalTextDrop();
 
     private FrameworkConfigManager frameworkConfig;
-
-    // DPI scale the window limits/size were last applied for; null until first applied.
-    private float? appliedDpiScale;
 
     // No 720p-based scaling: sizes stay in (Windows-scaled) pixels however big or small the window is.
     public ExperimentsGame()
@@ -93,11 +94,21 @@ public partial class ExperimentsGame : ExperimentsGameBase
         };
         Add(textDrop);
 
+        IntPtr handle = NativeWindow.GetHandle(Host.Window);
+
         // Our own title bar replaces the native one. Done before sizing the window, so the sizes below are exact.
-        if (!WindowChrome.Install(NativeWindow.GetHandle(Host.Window)))
+        if (!WindowChrome.Install(handle))
             Logger.Log("Couldn't replace the native title bar.", level: LogLevel.Important);
 
-        updateWindowForDpi();
+        // Minimum size, proportions, moving between monitors and maximising are all handled where Windows decides sizes.
+        if (!WindowSizing.Install(handle, MinContentSize))
+            Logger.Log("Couldn't apply the window's size rules.", level: LogLevel.Important);
+
+        // osu!framework's own minimum (640x480 by default) would clamp the saved size; WindowSizing enforces ours instead.
+        Host.Window.MinSize = System.Drawing.Size.Empty;
+
+        stopReplacingOnMonitorChange(Host.Window);
+        restoreSavedWindow(Host.Window);
     }
 
     protected override void LoadComplete() {
@@ -106,19 +117,6 @@ public partial class ExperimentsGame : ExperimentsGameBase
         // Touching/clicking the window won't take focus away from the app you're using, and it stays on top of it.
         if (!NativeWindow.MakeNonActivatingTopmost(Host.Window))
             Logger.Log("Couldn't make the window non-activating; touching it will take focus.", level: LogLevel.Important);
-
-        // After the user drags the window, save where it really ended up before osu!framework re-places it (see keepWindowWhereItIs).
-        if (WindowMessageHook.Install(NativeWindow.GetHandle(Host.Window))) {
-            WindowMessageHook.MoveSizeEnded += () => {
-                if (NativeWindow.GetClientScreenBounds(Host.Window) is { } client)
-                    keepWindowWhereItIs(Host.Window, client.Size);
-            };
-        }
-
-        // Resizing keeps the content's proportions (the title bar's height doesn't count), so it never gets abnormally long or tall.
-        if (!WindowAspectRatioLock.Install(NativeWindow.GetHandle(Host.Window), (float)MinContentSize.Width / MinContentSize.Height,
-                () => WindowChrome.CaptionHeight))
-            Logger.Log("Couldn't lock the window's aspect ratio.", level: LogLevel.Important);
 
         // Touches go straight to the game instead of also being turned into mouse input, so the cursor doesn't jump to the finger.
         if (!NativeTouchInput.Install(Host))
@@ -147,85 +145,99 @@ public partial class ExperimentsGame : ExperimentsGameBase
         }
     }
 
-    protected override void Update() {
-        base.Update();
+    /// <summary>The window size and position osu!framework saved last time, as they were before the window was created.</summary>
+    private static (Size? Size, double? X, double? Y) savedWindow;
 
-        // Picks up the window being moved to a monitor with a different scale.
-        updateWindowForDpi();
-    }
+    /// <summary>
+    /// Called before osu!framework loads its config and creates the window. Creating the window overwrites the saved size:
+    /// it's created on the main monitor with a native title bar, then moved to its saved monitor, and when that monitor
+    /// has another scale the frame changes thickness and eats into the window, which is then saved as its size
+    /// (a few pixels smaller every launch). So read what was saved first.
+    /// </summary>
+    protected override Storage CreateStorage(GameHost host, Storage defaultStorage) {
+        try {
+            if (defaultStorage.Exists("framework.ini")) {
+                using var reader = new StreamReader(defaultStorage.GetStream("framework.ini"));
 
-    private void updateWindowForDpi() {
-        if (Host?.Window is not { } window) return;
+                while (reader.ReadLine() is { } line) {
+                    string[] parts = line.Split('=', 2, StringSplitOptions.TrimEntries);
+                    if (parts.Length != 2) continue;
 
-        float scale = NativeWindow.GetDpiScale(window);
-        if (scale == appliedDpiScale) return;
+                    switch (parts[0]) {
+                        case nameof(FrameworkSetting.WindowedSize):
+                            string[] size = parts[1].Split('x');
+                            if (size.Length == 2 && int.TryParse(size[0], CultureInfo.InvariantCulture, out int w) && int.TryParse(size[1], CultureInfo.InvariantCulture, out int h))
+                                savedWindow.Size = new Size(w, h);
+                            break;
 
-        // Wait until the user lets go of the window: changing the limits mid-drag makes osu!framework
-        // re-place the window relative to the monitor it was on before the drag.
-        if (appliedDpiScale != null && WindowMessageHook.InMoveSizeLoop) return;
+                        case nameof(FrameworkSetting.WindowedPositionX):
+                            if (double.TryParse(parts[1], CultureInfo.InvariantCulture, out double x)) savedWindow.X = x;
+                            break;
 
-        Size min = windowSize(MinContentSize, scale);
-        Size max = windowSize(MaxContentSize, scale);
-
-        if (appliedDpiScale != null)
-            keepWindowWhereItIs(window, clamp(frameworkConfig.Get<Size>(FrameworkSetting.WindowedSize), min, max));
-
-        // Window throws if min > max at any point, so order the updates by direction.
-        if (scale > (appliedDpiScale ?? 0)) {
-            window.MaxSize = max;
-            window.MinSize = min;
+                        case nameof(FrameworkSetting.WindowedPositionY):
+                            if (double.TryParse(parts[1], CultureInfo.InvariantCulture, out double y)) savedWindow.Y = y;
+                            break;
+                    }
+                }
+            }
         }
-        else {
-            window.MinSize = min;
-            window.MaxSize = max;
+        catch (Exception e) {
+            Logger.Error(e, "Couldn't read the saved window size");
         }
 
-        // First time: always start at the minimum size instead of the last saved one.
-        // On later monitor changes only the limits are updated; resizing the window ourselves
-        // fights the OS's own resize and can push the window back across the monitor edge.
-        if (appliedDpiScale is null)
-            frameworkConfig.SetValue(FrameworkSetting.WindowedSize, min);
-
-        appliedDpiScale = scale;
+        return base.CreateStorage(host, defaultStorage);
     }
 
     /// <summary>
-    /// osu!framework re-places the window from its saved position (stored relative to the monitor it believes the window
-    /// is on) whenever it re-applies the window state: when it notices the window moved to another monitor, or when new
-    /// size limits force a resize. During a drag it doesn't get to update that saved position, so on release it would put
-    /// the window at the old spot (on the new or even the previous monitor). Make the saved position and monitor match
-    /// where the window actually is, for a window of <paramref name="newSize"/>, so re-placing keeps the top-left corner put.
+    /// Puts the window back at its saved size and position (see <see cref="CreateStorage"/>), with the size fitted
+    /// to the current proportions, minimum size and monitor (it's in pixels and may be from an older layout).
     /// </summary>
-    private void keepWindowWhereItIs(osu.Framework.Platform.IWindow window, Size newSize) {
-        if (NativeWindow.GetClientScreenBounds(window) is not { } client) return;
-
-        var center = new Point(client.X + client.Width / 2, client.Y + client.Height / 2);
-        var display = window.Displays.FirstOrDefault(d => d.Bounds.Contains(center));
-        if (display == null) return;
+    private void restoreSavedWindow(IWindow window) {
+        int displayIndex = displayIndexBindable(window) is { } bindable ? Convert.ToInt32(bindable.GetType().GetProperty("Value")?.GetValue(bindable)) : 0;
+        var display = window.Displays.ElementAtOrDefault(displayIndex) ?? window.PrimaryDisplay;
 
         var bounds = display.Bounds;
-        frameworkConfig.SetValue(FrameworkSetting.WindowedPositionX,
-            bounds.Width > newSize.Width ? (double)(client.X - bounds.X) / (bounds.Width - newSize.Width) : 0);
-        frameworkConfig.SetValue(FrameworkSetting.WindowedPositionY,
-            bounds.Height > newSize.Height ? (double)(client.Y - bounds.Y) / (bounds.Height - newSize.Height) : 0);
+        uint dpi = NativeWindow.GetDpiAt(new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2));
 
-        if (window.CurrentDisplayBindable.Value?.Index != display.Index)
-            window.CurrentDisplayBindable.Value = display;
+        var saved = savedWindow.Size ?? frameworkConfig.Get<Size>(FrameworkSetting.WindowedSize);
+        var fitted = WindowSizing.FitClientSize(saved.Width, dpi, display.UsableBounds.Size);
+
+        // osu!framework re-places the window from these (position relative to the monitor, for the window's size).
+        if (savedWindow.X is { } x) frameworkConfig.SetValue(FrameworkSetting.WindowedPositionX, x);
+        if (savedWindow.Y is { } y) frameworkConfig.SetValue(FrameworkSetting.WindowedPositionY, y);
+        frameworkConfig.SetValue(FrameworkSetting.WindowedSize, fitted);
+
+        // It may have already placed the window, at the shrunk size. Later moves between monitors are handled by WindowSizing.
+        WindowSizing.SetClientSize(fitted);
     }
 
     /// <summary>
-    /// Window client size (physical px) for a content size: content scaled by DPI, plus the part of the title bar
-    /// the game draws (Windows' border strip above the client area makes up the rest of it).
+    /// When osu!framework notices the window is on another monitor, it re-applies the window state: restores it,
+    /// resizes it to the saved size and moves it to the saved position (relative to the new monitor). That fights moves
+    /// between monitors (the window jumps after being let go). Windows and <see cref="WindowSizing"/> already put the
+    /// window where it belongs, so only let it record which monitor the window is on (it's still saved for next time).
     /// </summary>
-    private static Size windowSize(Size content, float scale) {
-        var size = scaled(content, scale);
-        int titleBar = (int)MathF.Round(TitleBar.DrawnHeight(WindowChrome.TopBorderHeight, scale) * scale);
-        return new Size(size.Width, size.Height + titleBar);
+    private static void stopReplacingOnMonitorChange(IWindow window) {
+        // Its only listener is the one that re-applies the window state; the monitor is still recorded through bindings.
+        var bindable = displayIndexBindable(window);
+        FieldInfo handlers = null;
+
+        for (var type = bindable?.GetType(); type != null && handlers == null; type = type.BaseType)
+            handlers = type.GetField("ValueChanged", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        if (handlers != null)
+            handlers.SetValue(bindable, null);
+        else
+            Logger.Log("Couldn't stop osu!framework re-placing the window on monitor changes.", level: LogLevel.Important);
     }
 
-    private static Size scaled(Size size, float scale) =>
-        new((int)MathF.Round(size.Width * scale), (int)MathF.Round(size.Height * scale));
+    /// <summary>osu!framework's (private) bindable for the monitor the window is on, saved as <see cref="FrameworkSetting.LastDisplayDevice"/>.</summary>
+    private static IBindable displayIndexBindable(IWindow window) {
+        for (var type = window?.GetType(); type != null; type = type.BaseType) {
+            if (type.GetField("windowDisplayIndexBindable", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(window) is IBindable bindable)
+                return bindable;
+        }
 
-    private static Size clamp(Size size, Size min, Size max) =>
-        new(Math.Clamp(size.Width, min.Width, max.Width), Math.Clamp(size.Height, min.Height, max.Height));
+        return null;
+    }
 }

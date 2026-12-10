@@ -34,6 +34,7 @@ public partial class QueueRow : CompositeDrawable
     private readonly SpriteText number;
     private readonly SpriteText name;
     private readonly SongCover cover;
+    private readonly Checkbox checkbox;
     private readonly Container coverArea;
     private readonly Container nameArea;
 
@@ -73,11 +74,21 @@ public partial class QueueRow : CompositeDrawable
             {
                 RelativeSizeAxes = Axes.Y,
                 Width = cover_size + gap,
-                Child = cover = new SongCover(cover_size, 5)
-                {
-                    Anchor = Anchor.Centre,
-                    Origin = Anchor.Centre,
-                },
+                Children = [
+                    cover = new SongCover(cover_size, 5)
+                    {
+                        Anchor = Anchor.Centre,
+                        Origin = Anchor.Centre,
+                    },
+                    // Takes the cover's place while entries are being selected.
+                    // The cover's size, so one turns into the other in place.
+                    checkbox = new Checkbox(cover_size)
+                    {
+                        Anchor = Anchor.Centre,
+                        Origin = Anchor.Centre,
+                        Alpha = 0,
+                    },
+                ],
             },
             nameArea = new Container
             {
@@ -117,6 +128,25 @@ public partial class QueueRow : CompositeDrawable
 
     /// <summary>Whether a screen-space point is on the cover (taps there open the song, holds will select).</summary>
     public bool IsOverCover(Vector2 screenSpacePosition) => coverArea.ReceivePositionalInputAt(screenSpacePosition);
+
+    /// <summary>Entries are being selected: the cover gives way to a checkbox.</summary>
+    public bool SelectMode {
+        set {
+            if (selectMode == value) return;
+
+            selectMode = value;
+            cover.FadeTo(value ? 0 : 1, transition_duration, Easing.OutQuint);
+            checkbox.FadeTo(value ? 1 : 0, transition_duration, Easing.OutQuint);
+        }
+    }
+
+    private bool selectMode;
+
+    /// <summary>Whether this entry is selected (its checkbox is checked).</summary>
+    public bool Selected {
+        get => checkbox.Checked.Value;
+        set => checkbox.Checked.Value = value;
+    }
 
     /// <summary>A finger / the mouse is down on the row's text (a tap would go to this entry).</summary>
     public bool Pressed {

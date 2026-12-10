@@ -92,7 +92,8 @@ public partial class MenuBar : CompositeDrawable
             currentTab.BindTo(page.CurrentTab);
 
             foreach (var tab in page.Tabs) {
-                var button = new MenuButton(tab.Title) { Action = () => currentTab.Value = tab };
+                // Holding something dragged from another app over a tab opens it, to drop it there.
+                var button = new MenuButton(tab.Title) { Action = () => currentTab.Value = tab, SpringLoaded = true };
                 currentTab.BindValueChanged(t => button.Active.Value = t.NewValue == tab, true);
                 Add(button);
             }

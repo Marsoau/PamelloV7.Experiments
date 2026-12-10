@@ -14,8 +14,9 @@ namespace PamelloV7.Experiments.Game.Elements.Player;
 /// <summary>
 /// Figma "Time Slider Container": padding 8 around a 4px track, played part and a 20x8 knob.
 /// Only displays what it's given and reports what the user asks for; it never seeks by itself.
-/// Pressing anywhere on it starts a scrub: the knob jumps under the pointer and follows it (<see cref="DragMoved"/>);
-/// releasing asks to seek there (<see cref="SeekRequested"/>), so a plain tap seeks to the tapped point.
+/// A tap only asks to seek to the tapped point (<see cref="SeekRequested"/>); the knob then moves when the server's
+/// time does, like any other time change. Moving the pointer while pressed starts a scrub: the knob glides to the
+/// pointer and follows it (<see cref="DragMoved"/>), and releasing asks to seek there.
 /// Dragging out of bounds lets go at once, as a cancelled scrub (<see cref="DragCancelled"/>).
 /// Mouse and touch are handled separately: touch can't rely on touch-to-mouse emulation (the window is never active).
 /// </summary>
@@ -27,6 +28,15 @@ public partial class PlayerSeekSlider : CompositeDrawable
 
     /// <summary>How far outside the slider a scrub may go before it's let go (cancelled).</summary>
     private const float cancel_margin = 10;
+
+    /// <summary>How far (layout units) a press has to move to become a scrub rather than a tap.</summary>
+    private const float drag_slop = 4;
+
+    /// <summary>
+    /// While scrubbing, the knob eases to the pointer instead of jumping: smooth when the scrub starts away from it,
+    /// quick enough to still feel attached while following.
+    /// </summary>
+    private const double follow_duration = 200;
 
     /// <summary>Asks to seek to this progress (0..1).</summary>
     public event Action<float> SeekRequested;
@@ -45,7 +55,7 @@ public partial class PlayerSeekSlider : CompositeDrawable
         set {
             enabled = value;
 
-            if (!enabled && IsDragging) {
+            if (!enabled && (IsDragging || pressed)) {
                 stopDrag();
                 DragCancelled?.Invoke();
             }
@@ -148,12 +158,38 @@ public partial class PlayerSeekSlider : CompositeDrawable
                && local.Y >= -cancel_margin && local.Y <= DrawHeight + cancel_margin;
     }
 
-    // --- scrubbing (shared by mouse and touch) ---
+    // --- pressing and scrubbing (shared by mouse and touch) ---
 
-    private void beginDrag(Vector2 screenSpacePosition) {
-        IsDragging = true;
+    // Pressed, but not (yet) scrubbing: a tap if released like this.
+    private bool pressed;
+    private Vector2 pressPosition;
+
+    private void press(Vector2 screenSpacePosition) {
+        pressed = true;
+        pressPosition = screenSpacePosition;
         knob.Grabbed = true;
+    }
+
+    /// <summary>The pointer moved while pressed: a scrub once it's gone far enough, then following it.</summary>
+    private void pointerMoved(Vector2 screenSpacePosition) {
+        if (pressed && Vector2.Distance(ToLocalSpace(screenSpacePosition), ToLocalSpace(pressPosition)) > drag_slop) {
+            pressed = false;
+            IsDragging = true;
+        }
+
         moveDrag(screenSpacePosition);
+    }
+
+    /// <summary>Let go: a scrub seeks where it ended, a tap where it was.</summary>
+    private void release(Vector2 screenSpacePosition) {
+        if (pressed) {
+            pressed = false;
+            knob.Grabbed = false;
+            SeekRequested?.Invoke(progressAt(screenSpacePosition));
+            return;
+        }
+
+        endDrag(screenSpacePosition);
     }
 
     private void moveDrag(Vector2 screenSpacePosition) {
@@ -167,7 +203,7 @@ public partial class PlayerSeekSlider : CompositeDrawable
         }
 
         float progress = progressAt(screenSpacePosition);
-        show(progress, 0);
+        show(progress, follow_duration);
         DragMoved?.Invoke(progress);
     }
 
@@ -180,6 +216,7 @@ public partial class PlayerSeekSlider : CompositeDrawable
 
     private void stopDrag() {
         IsDragging = false;
+        pressed = false;
         knob.Grabbed = false;
         displayedTarget = -1; // whatever is shown next should animate from here
     }
@@ -190,7 +227,7 @@ public partial class PlayerSeekSlider : CompositeDrawable
         if (e.Button != MouseButton.Left || !enabled || activeTouch != null) return false;
 
         mouseScrubbing = true;
-        beginDrag(e.ScreenSpaceMousePosition);
+        press(e.ScreenSpaceMousePosition);
         return true;
     }
 
@@ -198,14 +235,14 @@ public partial class PlayerSeekSlider : CompositeDrawable
     protected override bool OnDragStart(DragStartEvent e) => mouseScrubbing;
 
     protected override void OnDrag(DragEvent e) {
-        if (mouseScrubbing) moveDrag(e.ScreenSpaceMousePosition);
+        if (mouseScrubbing) pointerMoved(e.ScreenSpaceMousePosition);
     }
 
     protected override void OnMouseUp(MouseUpEvent e) {
         if (e.Button != MouseButton.Left || !mouseScrubbing) return;
 
         mouseScrubbing = false;
-        endDrag(e.ScreenSpaceMousePosition);
+        release(e.ScreenSpaceMousePosition);
     }
 
     // --- touch ---
@@ -214,19 +251,19 @@ public partial class PlayerSeekSlider : CompositeDrawable
         if (activeTouch != null || mouseScrubbing || !enabled) return false;
 
         activeTouch = e.Touch.Source;
-        beginDrag(e.ScreenSpaceTouchDownPosition);
+        press(e.ScreenSpaceTouchDownPosition);
         return true;
     }
 
     protected override void OnTouchMove(TouchMoveEvent e) {
-        if (e.Touch.Source == activeTouch) moveDrag(e.ScreenSpaceTouch.Position);
+        if (e.Touch.Source == activeTouch) pointerMoved(e.ScreenSpaceTouch.Position);
     }
 
     protected override void OnTouchUp(TouchUpEvent e) {
         if (e.Touch.Source != activeTouch) return;
 
         activeTouch = null;
-        endDrag(e.ScreenSpaceTouch.Position);
+        release(e.ScreenSpaceTouch.Position);
     }
 
     private static CircularContainer pill(Colour4 colour) => new()

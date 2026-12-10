@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 
 namespace PamelloV7.Experiments.Game;
@@ -35,8 +35,6 @@ public static class WindowChrome
     private static volatile int captionLeft;
     private static volatile int captionRight;
 
-    /// <summary>Height of the game-drawn title bar in client pixels (0 until it's laid out).</summary>
-    public static int CaptionHeight => captionHeight;
 
     /// <summary>
     /// Height of Windows' top resize border, in physical pixels: a strip just above the client area, painted in the
@@ -117,10 +115,6 @@ public static class WindowChrome
     }
 
     private static void hitTest(uint msg, IntPtr wParam, IntPtr lParam, ref IntPtr result) {
-        if (msg == WM_GETMINMAXINFO) {
-            maximiseToWorkArea(lParam);
-            return;
-        }
 
         // Only the client area can be our caption; frame edges keep their resize results.
         if (msg != WM_NCHITTEST || result.ToInt64() != HTCLIENT) return;
@@ -130,40 +124,13 @@ public static class WindowChrome
             result = new IntPtr(HTCAPTION);
     }
 
-    /// <summary>
-    /// Without a native caption Windows maximises over the whole monitor, taskbar included.
-    /// Maximise to the monitor's work area instead (the frame stays just outside it, like normal windows).
-    /// </summary>
-    private static void maximiseToWorkArea(IntPtr lParam) {
-        if (lParam == IntPtr.Zero) return;
-
-        var monitor = MonitorFromWindow(windowHandle, MONITOR_DEFAULTTONEAREST);
-        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
-        if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info)) return;
-
-        // The window's actual frame (window rect minus client rect); with no caption it's the same on all sides.
-        // The system metrics can be off by a pixel from what's really used, which would overlap the taskbar.
-        if (!GetWindowRect(windowHandle, out RECT window) || !GetClientRect(windowHandle, out RECT client)) return;
-
-        int frameX = ((window.Right - window.Left) - client.Right) / 2;
-        int frameY = ((window.Bottom - window.Top) - client.Bottom) / 2;
-        if (frameX <= 0 || frameY <= 0) return; // already maximised/minimised: keep what Windows computed
-
-        var minMax = Marshal.PtrToStructure<MINMAXINFO>(lParam);
-        minMax.ptMaxPosition = new POINT { X = info.rcWork.Left - info.rcMonitor.Left - frameX, Y = info.rcWork.Top - info.rcMonitor.Top - frameY };
-        minMax.ptMaxSize = new POINT { X = info.rcWork.Right - info.rcWork.Left + frameX * 2, Y = info.rcWork.Bottom - info.rcWork.Top + frameY * 2 };
-        Marshal.StructureToPtr(minMax, lParam, false);
-    }
-
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOMOVE = 0x0002;
     private const uint SWP_NOZORDER = 0x0004;
     private const uint SWP_NOACTIVATE = 0x0010;
     private const uint SWP_FRAMECHANGED = 0x0020;
 
-    private const uint WM_GETMINMAXINFO = 0x0024;
     private const uint WM_STYLECHANGING = 0x007C;
-    private const uint MONITOR_DEFAULTTONEAREST = 2;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT
@@ -177,35 +144,9 @@ public static class WindowChrome
         public int Left, Top, Right, Bottom;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MONITORINFO
-    {
-        public int cbSize;
-        public RECT rcMonitor;
-        public RECT rcWork;
-        public uint dwFlags;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MINMAXINFO
-    {
-        public POINT ptReserved;
-        public POINT ptMaxSize;
-        public POINT ptMaxPosition;
-        public POINT ptMinTrackSize;
-        public POINT ptMaxTrackSize;
-    }
-
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsZoomed(IntPtr hwnd);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

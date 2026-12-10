@@ -47,11 +47,6 @@ public partial class QueueList : CompositeDrawable
     /// <summary>Space between the top of the list and the first entry's cover (for spacing what's above it).</summary>
     public const float TOP_INSET = list_padding + QueueRow.COVER_INSET;
 
-    /// <summary>
-    /// Room on the right for the scrollbar, outside the rows. The list is meant to reach this far into the page's margin,
-    /// so the rows still line up with everything else.
-    /// </summary>
-    public const float SCROLLBAR_GUTTER = 10;
 
     /// <summary>Near the top / bottom edge, a drag scrolls the list (up to <see cref="edge_scroll_speed"/> units/s).</summary>
     private const float edge_zone = 24;
@@ -99,7 +94,8 @@ public partial class QueueList : CompositeDrawable
             {
                 RelativeSizeAxes = Axes.X,
                 AutoSizeAxes = Axes.Y,
-                Padding = new MarginPadding { Vertical = list_padding, Right = SCROLLBAR_GUTTER },
+                // The scrollbar's room, so it never covers the rows.
+                Padding = new MarginPadding { Vertical = list_padding, Right = QueueScroll.SCROLLBAR_WIDTH },
                 Children = [
                     rows = new FillFlowContainer<QueueRow>
                     {
@@ -133,7 +129,11 @@ public partial class QueueList : CompositeDrawable
         int position = queue?.Position ?? -1;
 
         // What a gesture in progress refers to has moved: let it go rather than act on the wrong entry.
-        if (!ids.SequenceEqual(entryIds)) cancelGesture();
+        // The selection refers to entries by position too: start over when they change.
+        if (!ids.SequenceEqual(entryIds)) {
+            cancelGesture();
+            clearSelection();
+        }
 
         bool positionChanged = position != currentPosition;
         entryIds = ids;
@@ -144,7 +144,7 @@ public partial class QueueList : CompositeDrawable
         watchedSongs = songs.Values.ToArray();
         loadMissingSongs(ids);
 
-        while (rows.Count < ids.Length) rows.Add(new QueueRow { NumberColumn = numberColumn });
+        while (rows.Count < ids.Length) rows.Add(new QueueRow { NumberColumn = numberColumn, SelectMode = selecting });
         while (rows.Count > ids.Length) rows.Remove(rows[^1], true);
 
         for (int i = 0; i < ids.Length; i++)
@@ -197,17 +197,7 @@ public partial class QueueList : CompositeDrawable
             pages.Open(new SongInfoPage(song));
     }
 
-    /// <summary>
-    /// Replaces the whole queue. <paramref name="songs"/> are PEQL queries (a song id is one), joined with commas.
-    /// The server keeps playing the same entry wherever it ends up.
-    /// </summary>
-    private void replaceQueue(IEnumerable<string> songs) {
-        string peql = string.Join(",", songs);
-
-        // Not in the wrapper's command list yet, so sent by its path.
-        send("PlayerQueueSongsReplace",
-            () => pamello.Client.Commands.ExecuteCommandPathAsync("PlayerQueueSongsReplace?songs=" + Uri.EscapeDataString(peql)));
-    }
+    private void replaceQueue(IEnumerable<string> songs) => QueueEdits.Replace(pamello, songs);
 
     private static async void send(string name, Func<Task> command) {
         try {
@@ -231,8 +221,11 @@ public partial class QueueList : CompositeDrawable
         /// <summary>Moving an entry.</summary>
         Dragging,
 
-        /// <summary>Held on a cover; does nothing until it's let go (selecting will go here).</summary>
+        /// <summary>Held on a cover (which selected the entry); nothing more until it's let go.</summary>
         HeldCover,
+
+        /// <summary>Holding the scrollbar's thumb.</summary>
+        Thumb,
     }
 
     private Gesture gesture;
@@ -248,8 +241,15 @@ public partial class QueueList : CompositeDrawable
     private bool downOnCover;
 
     private void pointerDown(Vector2 position) {
-        gesture = Gesture.Pressed;
         downPosition = pointerPosition = position;
+
+        if (scroll.IsOverThumb(position)) {
+            gesture = Gesture.Thumb;
+            scroll.GrabThumb(position);
+            return;
+        }
+
+        gesture = Gesture.Pressed;
         downTime = Time.Current;
         downRow = rowAt(position);
         downOnCover = downRow?.IsOverCover(position) == true;
@@ -277,6 +277,10 @@ public partial class QueueList : CompositeDrawable
             case Gesture.Scrolling:
                 scroll.DragTo(position);
                 break;
+
+            case Gesture.Thumb:
+                scroll.DragThumbTo(position);
+                break;
         }
     }
 
@@ -284,6 +288,11 @@ public partial class QueueList : CompositeDrawable
         pointerPosition = position;
 
         switch (gesture) {
+            // While selecting, a tap anywhere on an entry (un)selects it.
+            case Gesture.Pressed when downRow != null && selecting:
+                setSelected(downRow, !downRow.Selected);
+                break;
+
             case Gesture.Pressed when downRow != null:
                 if (downOnCover)
                     openSongInfo(downRow);
@@ -298,9 +307,65 @@ public partial class QueueList : CompositeDrawable
             case Gesture.Dragging:
                 dropEntry(position);
                 break;
+
+            case Gesture.Thumb:
+                scroll.ReleaseThumb();
+                break;
         }
 
         endGesture();
+    }
+
+    // --- selection ---
+
+    /// <summary>Some entries are selected: the covers show checkboxes, and taps (un)select instead of going to entries.</summary>
+    private bool selecting;
+
+    private void setSelected(QueueRow row, bool selected) {
+        row.Selected = selected;
+        updateSelecting();
+    }
+
+    private void clearSelection() {
+        foreach (var row in rows) row.Selected = false;
+        updateSelecting();
+    }
+
+    /// <summary>Selecting lasts while anything is selected; unselecting the last entry leaves it.</summary>
+    private void updateSelecting() {
+        bool any = rows.Any(r => r.Selected);
+        AllSelected.Value = rows.Count > 0 && rows.All(r => r.Selected);
+
+        if (any == selecting) return;
+
+        selecting = any;
+        Selecting.Value = any;
+        foreach (var row in rows) row.SelectMode = selecting;
+    }
+
+    /// <summary>Entries are being selected (for the selection actions to show).</summary>
+    public readonly BindableBool Selecting = new BindableBool();
+
+    /// <summary>Every entry is selected.</summary>
+    public readonly BindableBool AllSelected = new BindableBool();
+
+    /// <summary>Selects every entry, or, if they all are already, none (which ends selecting).</summary>
+    public void ToggleSelectAll() {
+        bool select = !AllSelected.Value;
+        foreach (var row in rows) row.Selected = select;
+        updateSelecting();
+    }
+
+    /// <summary>Asks the server to drop the selected entries from the queue (the rest stay in order).</summary>
+    public void DeleteSelected() {
+        if (!selecting || selectedPlayer.Value == null) return;
+
+        var remaining = rows.Where(r => !r.Selected).Select(r => entryIds[r.Index].ToString()).ToList();
+
+        if (remaining.Count == 0)
+            send("PlayerQueueClear", () => pamello.Client.Commands.PlayerQueueClear());
+        else
+            replaceQueue(remaining);
     }
 
     private void cancelGesture() {
@@ -316,11 +381,17 @@ public partial class QueueList : CompositeDrawable
     }
 
     private void releaseRow() {
+        foreach (var row in draggedRows) row.Grabbed = false;
+        draggedRows.Clear();
+
         if (downRow == null) return;
 
         downRow.Pressed = false;
         downRow.Grabbed = false;
     }
+
+    /// <summary>The entries being moved: the held one, or, if it's selected, every selected one.</summary>
+    private readonly List<QueueRow> draggedRows = new();
 
     protected override void Update() {
         base.Update();
@@ -333,12 +404,16 @@ public partial class QueueList : CompositeDrawable
                 scroll.BeginDrag(pointerPosition);
             }
             else if (downOnCover) {
+                // Holding a cover selects its entry (starting selection if it wasn't on).
                 gesture = Gesture.HeldCover;
+                setSelected(downRow, true);
             }
             else {
                 gesture = Gesture.Dragging;
                 downRow.Pressed = false;
-                downRow.Grabbed = true;
+
+                draggedRows.AddRange(selecting && downRow.Selected ? rows.Where(r => r.Selected) : [downRow]);
+                foreach (var row in draggedRows) row.Grabbed = true;
             }
         }
 
@@ -398,27 +473,25 @@ public partial class QueueList : CompositeDrawable
         // Let go well away from the list: never mind.
         if (!isNear(position)) return;
 
-        int from = downRow.Index;
         int slot = slotAt(position);
+        var moving = draggedRows.Select(r => r.Index).Order().ToList();
+        if (moving.Count == 0) return;
 
-        // Dropped right where it was.
-        if (slot == from || slot == from + 1) return;
+        // The moved entries go there together, in their order; the others keep theirs.
+        var order = entryIds.Where((_, i) => !moving.Contains(i)).Select(id => id.ToString()).ToList();
+        int insertAt = slot - moving.Count(i => i < slot);
+        order.InsertRange(insertAt, moving.Select(i => entryIds[i].ToString()));
 
-        var order = entryIds.Select(id => id.ToString()).ToList();
-        string moved = order[from];
-        order.RemoveAt(from);
-        order.Insert(slot > from ? slot - 1 : slot, moved);
+        // Dropped right where they were.
+        if (order.SequenceEqual(entryIds.Select(id => id.ToString()))) return;
+
         replaceQueue(order);
     }
 
     private void onTextDropped(string text, Vector2 position) {
         if (!AcceptsDrops || gesture != Gesture.None || selectedPlayer.Value == null || !ReceivePositionalInputAt(position)) return;
 
-        // Each line is a query of its own, like comma-separated ones.
-        var queries = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
-                          .Select(q => q.Trim().Trim(','))
-                          .Where(q => q.Length > 0)
-                          .ToArray();
+        var queries = QueueEdits.DroppedQueries(text);
         if (queries.Length == 0) return;
 
         var order = entryIds.Select(id => id.ToString()).ToList();
