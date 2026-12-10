@@ -22,10 +22,9 @@ namespace PamelloV7.Experiments.Game;
 public partial class ExperimentsGame : ExperimentsGameBase
 {
     // Content size, in Windows-scaled pixels (on a 150% monitor the real window is 1.5x these): the menu strip, then
-    // the 400x152 player component and the 20px actions strip 10px under it, with a 10px gap around them. Everything in
-    // it is laid out at this size and scaled uniformly with the window. The title bar above it keeps its height (see
-    // WindowSizing).
-    public static readonly Size MinContentSize = new(420, (int)MenuBar.HEIGHT + 10 + 152 + 10 + (int)TitleBar.BUTTON_HEIGHT + 10);
+    // the 400x152 player component with a 10px gap around it. Everything in it is laid out at this size and scaled
+    // uniformly with the window. The title bar above it keeps its height (see WindowSizing).
+    public static readonly Size MinContentSize = new(420, (int)MenuBar.HEIGHT + 172);
 
     /// <summary>The app's pages (the main one, and popups opened over it).</summary>
     [Cached]

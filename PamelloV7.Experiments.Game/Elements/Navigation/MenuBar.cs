@@ -78,7 +78,7 @@ public partial class MenuBar : CompositeDrawable
         base.Dispose(isDisposing);
     }
 
-    /// <summary>A page's tabs, each active while it's the page's current tab.</summary>
+    /// <summary>A page's tabs, each active while it's the page's current tab. Tapping the active one deselects it (when the page allows).</summary>
     private partial class TabRow : FillFlowContainer
     {
         // Bound copy: unbound when the row is disposed (after it fades out), so it doesn't keep the page alive.
@@ -93,7 +93,7 @@ public partial class MenuBar : CompositeDrawable
 
             foreach (var tab in page.Tabs) {
                 // Holding something dragged from another app over a tab opens it, to drop it there.
-                var button = new MenuButton(tab.Title) { Action = () => currentTab.Value = tab, SpringLoaded = true };
+                var button = new MenuButton(tab.Title) { Action = () => page.Toggle(tab), SpringLoaded = true };
                 currentTab.BindValueChanged(t => button.Active.Value = t.NewValue == tab, true);
                 Add(button);
             }

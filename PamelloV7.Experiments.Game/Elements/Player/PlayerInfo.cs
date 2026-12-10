@@ -7,15 +7,17 @@ using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
 using osuTK;
 using PamelloV7.Experiments.Game.Components;
+using PamelloV7.Experiments.Game.Elements.Window;
 using PamelloV7.Experiments.Game.Screens;
 using PamelloV7.Wrapper;
 using PamelloV7.Wrapper.Entities;
+using PamelloV7.Wrapper.Extensions;
 
 namespace PamelloV7.Experiments.Game.Elements.Player;
 
 /// <summary>
 /// Figma "Player Info Container": 400x120, padding 10, gap 10, Black 2, radius 10.
-/// Cover on the left; on the right the song name and "Added by" at the top, song id and queue modes at the bottom.
+/// Cover on the left; on the right the song name and "Added by" at the top, song id and the speaker toggle at the bottom.
 /// </summary>
 public partial class PlayerInfo : CompositeDrawable
 {
@@ -44,7 +46,15 @@ public partial class PlayerInfo : CompositeDrawable
     private SpriteText addedBySeparator = null!;
     private UserNameButton secondAdderName = null!;
     private SpriteText songId = null!;
-    private SpriteText modes = null!;
+    private WindowButton speaker = null!;
+    private WindowButton favorite = null!;
+
+    private readonly Bindable<RemoteUser> user = new Bindable<RemoteUser>();
+
+    [Resolved]
+    private SpeakerListener speakerListener { get; set; } = null!;
+
+    private readonly IBindable<bool> listening = new Bindable<bool>();
 
     // Who added the current entry to the queue, and who added the song to Pamello.
     private readonly UserSlot queueAdder = new();
@@ -114,7 +124,7 @@ public partial class PlayerInfo : CompositeDrawable
                                     },
                                 ],
                             },
-                            // Figma "Status Text Container": Inter Bold 12, white 20%, id on the left, modes on the right.
+                            // Figma "Status Text Container": Inter Bold 12, white 20%, id on the left.
                             songId = new SpriteText
                             {
                                 Anchor = Anchor.BottomLeft,
@@ -122,12 +132,29 @@ public partial class PlayerInfo : CompositeDrawable
                                 Font = new FontUsage("Inter", 12, "Bold"),
                                 Colour = PlayerColours.TextFaint,
                             },
-                            modes = new SpriteText
+                            new FillFlowContainer
                             {
                                 Anchor = Anchor.BottomRight,
                                 Origin = Anchor.BottomRight,
-                                Font = new FontUsage("Inter", 12, "Bold"),
-                                Colour = PlayerColours.TextFaint,
+                                AutoSizeAxes = Axes.Both,
+                                Direction = FillDirection.Horizontal,
+                                Spacing = new Vector2(6),
+                                Children = [
+                                    // Whether the current song is one of your favorites; tapping adds / removes it.
+                                    favorite = new WindowButton(LineIcon.Heart)
+                                    {
+                                        Width = TitleBar.BUTTON_HEIGHT,
+                                        AccentWhenActive = true,
+                                        Action = toggleFavorite,
+                                    },
+                                    // Listening to the player in the app: lit only while its audio is actually playing here.
+                                    speaker = new WindowButton(LineIcon.Speaker)
+                                    {
+                                        Width = TitleBar.BUTTON_HEIGHT,
+                                        PositiveWhenActive = true,
+                                        Action = () => speakerListener.Toggle(),
+                                    },
+                                ],
                             },
                         ],
                     },
@@ -139,6 +166,8 @@ public partial class PlayerInfo : CompositeDrawable
     protected override void LoadComplete() {
         base.LoadComplete();
 
+        listening.BindTo(speakerListener.Listening);
+        listening.BindValueChanged(on => speaker.Active.Value = on.NewValue, true);
 
         // The whole player's accent follows the current song's cover (default red when there's no colour to take).
         cover.Accent.BindValueChanged(c => theme.Accent.Value = c.NewValue ?? PlayerColours.DefaultAccent, true);
@@ -146,11 +175,14 @@ public partial class PlayerInfo : CompositeDrawable
         // Everything here reflects the server's state and is re-read whenever it changes, whoever changed it.
         selectedPlayer.BindTo(pamello.SelectedPlayer);
         currentSong.BindTo(pamello.CurrentSong);
+        user.BindTo(pamello.User);
         selectedPlayer.BindValueChanged(_ => Schedule(updateState));
         currentSong.BindValueChanged(_ => Schedule(updateState));
+        user.BindValueChanged(_ => Schedule(updateState));
         watch = pamello.Watch(() => Schedule(updateState), () => [
             pamello.SelectedPlayer.Value,
             pamello.CurrentSong.Value,
+            pamello.User.Value,
             queueAdder.User,
             songAdder.User,
         ]);
@@ -181,8 +213,28 @@ public partial class PlayerInfo : CompositeDrawable
         updateAddedBy(queueAdderId, songAdderId);
         addedByRow.Alpha = song != null ? 1 : 0;
 
-        // Queue modes as bits, in the order: Random, Reversed, No Leftovers, Feed Random.
-        modes.Text = queue == null ? "" : $"{bit(queue.IsRandom)}{bit(queue.IsReversed)}{bit(queue.IsNoLeftovers)}{bit(queue.IsFeedRandom)}";
+        speaker.Enabled.Value = player != null;
+
+        var me = pamello.User.Value;
+        favorite.Enabled.Value = song != null && me != null;
+        favorite.Active.Value = song != null && me?.FavoriteSongs?.InternalIds.Contains(song.Id) == true;
+    }
+
+    /// <summary>Asks the server to add / remove the current song; the heart changes when the server reports it.</summary>
+    private async void toggleFavorite() {
+        if (currentSong.Value is not { } song) return;
+
+        string songs = song.Id.ToString();
+
+        try {
+            if (favorite.Active.Value)
+                await pamello.Client.Commands.SongFavoritesRemove(songs);
+            else
+                await pamello.Client.Commands.SongFavoritesAdd(songs);
+        }
+        catch (System.Exception e) {
+            osu.Framework.Logging.Logger.Error(e, "Pamello: changing the song's favorite failed");
+        }
     }
 
     /// <summary>
@@ -217,8 +269,6 @@ public partial class PlayerInfo : CompositeDrawable
 
     // Placeholder while the user is still loading.
     private static string name(UserSlot slot) => slot.User?.Name ?? "…";
-
-    private static char bit(bool value) => value ? '1' : '0';
 
     private static SpriteText secondary() => new()
     {

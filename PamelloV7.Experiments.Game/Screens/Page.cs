@@ -21,6 +21,8 @@ public sealed class PageTab(string title, Func<SectionScreen> create)
 /// exited and unloaded, the page under it is suspended meanwhile and resumes as it was.
 /// A page's content is its tabs: persistent sections (see <see cref="SectionScreen"/>), created when first shown.
 /// The menu strip shows the current page's tabs, and a close button if <see cref="Closable"/>.
+/// A page can also have a <see cref="Home"/> section, shown while no tab is selected: such a page starts with no tab
+/// selected, and selecting the selected tab again deselects it.
 /// </summary>
 public abstract partial class Page : Screen
 {
@@ -28,7 +30,10 @@ public abstract partial class Page : Screen
 
     public IReadOnlyList<PageTab> Tabs { get; }
 
-    /// <summary>The tab shown.</summary>
+    /// <summary>Shown while no tab is selected (not in the menu strip). Without it, a tab is always selected.</summary>
+    public PageTab Home { get; }
+
+    /// <summary>The tab shown; null for <see cref="Home"/>.</summary>
     public readonly Bindable<PageTab> CurrentTab = new Bindable<PageTab>();
 
     /// <summary>Whether the page can be closed (the main page can't).</summary>
@@ -37,11 +42,24 @@ public abstract partial class Page : Screen
     private readonly Container<SectionScreen> sectionContainer;
     private readonly Dictionary<PageTab, SectionScreen> sections = new Dictionary<PageTab, SectionScreen>();
 
-    protected Page(params PageTab[] tabs) {
+    protected Page(params PageTab[] tabs)
+        : this(tabs, null) {
+    }
+
+    protected Page(PageTab[] tabs, PageTab home) {
         Tabs = tabs;
-        CurrentTab.Value = tabs[0];
+        Home = home;
+        CurrentTab.Value = home == null ? tabs[0] : null;
 
         InternalChild = sectionContainer = new Container<SectionScreen> { RelativeSizeAxes = Axes.Both };
+    }
+
+    /// <summary>Selects a tab, or deselects it if it's already selected and there's a <see cref="Home"/> to show instead.</summary>
+    public void Toggle(PageTab tab) {
+        if (CurrentTab.Value == tab && Home != null)
+            CurrentTab.Value = null;
+        else
+            CurrentTab.Value = tab;
     }
 
     protected override void LoadComplete() {
@@ -57,6 +75,8 @@ public abstract partial class Page : Screen
     }
 
     private void showTab(PageTab tab) {
+        tab ??= Home;
+
         if (!sections.TryGetValue(tab, out var shown))
             sectionContainer.Add(sections[tab] = shown = tab.Create());
 

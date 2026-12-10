@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
@@ -22,6 +23,7 @@ public enum LineIcon
 
     // Player actions.
     Speaker,
+    Heart,
 }
 
 /// <summary>
@@ -112,9 +114,16 @@ public static class LineIcons
             (new Vector2(-0.25f, 3.5f), new Vector2(-2.75f, 1.25f)),
             (new Vector2(-2.75f, 1.25f), new Vector2(-4.5f, 1.25f)),
             (new Vector2(-4.5f, 1.25f), new Vector2(-4.5f, -1.25f)),
-            .. arc(new Vector2(-0.25f, 0), 2.5f, 50, 6),
-            .. arc(new Vector2(-0.25f, 0), 4.75f, 50, 10),
+            .. arc(new Vector2(-0.25f, 0), 2.5f, -50, 50, 6),
+            .. arc(new Vector2(-0.25f, 0), 4.75f, -50, 50, 10),
         ]),
+
+        // Heart: the classic smooth heart curve (round lobes, gently curving sides), a bit smaller than the other icons.
+        // Near the bottom its sides narrow much faster than they go down, ending in a thin spike: they're widened there
+        // a little (only towards the bottom), so the point is round.
+        LineIcon.Heart => lines(stroke, curve(t => new Vector2(
+            16 * MathF.Sin(t) * (MathF.Pow(MathF.Sin(t), 2) + 0.2f * MathF.Pow(MathF.Max(0, -MathF.Cos(t)), 2)),
+            -(13 * MathF.Cos(t) - 5 * MathF.Cos(2 * t) - 2 * MathF.Cos(3 * t) - MathF.Cos(4 * t))), 7.5f, 36)),
 
         _ => lines(stroke,
             (new Vector2(-3.5f, -3.5f), new Vector2(3.5f, 3.5f)),
@@ -122,19 +131,39 @@ public static class LineIcons
     };
 
     /// <summary>
-    /// An arc opening to the right, from -<paramref name="halfAngle"/> to +<paramref name="halfAngle"/> degrees,
+    /// An arc from <paramref name="fromAngle"/> to <paramref name="toAngle"/> degrees (0 = right, 90 = down),
     /// as short straight segments (their round ends make it read as a smooth curve).
     /// </summary>
-    private static (Vector2 from, Vector2 to)[] arc(Vector2 centre, float radius, float halfAngle, int segments) {
+    private static (Vector2 from, Vector2 to)[] arc(Vector2 centre, float radius, float fromAngle, float toAngle, int segments) {
         var result = new (Vector2, Vector2)[segments];
 
         Vector2 pointAt(int i) {
-            float angle = (-halfAngle + 2 * halfAngle * i / segments) * MathF.PI / 180;
+            float angle = (fromAngle + (toAngle - fromAngle) * i / segments) * MathF.PI / 180;
             return centre + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * radius;
         }
 
         for (int i = 0; i < segments; i++)
             result[i] = (pointAt(i), pointAt(i + 1));
+
+        return result;
+    }
+
+    /// <summary>
+    /// A closed curve through <paramref name="point"/>(t) for t from 0 to 2π, as short straight segments, scaled to
+    /// <paramref name="width"/> and centred.
+    /// </summary>
+    private static (Vector2 from, Vector2 to)[] curve(Func<float, Vector2> point, float width, int segments) {
+        var points = new Vector2[segments + 1];
+        for (int i = 0; i <= segments; i++) points[i] = point(2 * MathF.PI * i / segments);
+
+        var min = new Vector2(points.Min(p => p.X), points.Min(p => p.Y));
+        var max = new Vector2(points.Max(p => p.X), points.Max(p => p.Y));
+        float scale = width / (max.X - min.X);
+        var centre = (min + max) / 2;
+
+        var result = new (Vector2, Vector2)[segments];
+        for (int i = 0; i < segments; i++)
+            result[i] = ((points[i] - centre) * scale, (points[i + 1] - centre) * scale);
 
         return result;
     }

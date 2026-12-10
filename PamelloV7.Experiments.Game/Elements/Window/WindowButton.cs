@@ -1,3 +1,4 @@
+using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
@@ -41,6 +42,15 @@ public partial class WindowButton : TouchButton
 
     /// <summary>Lights up in <see cref="PlayerColours.Positive"/> green while on, instead of white.</summary>
     public bool PositiveWhenActive { get; init; }
+
+    /// <summary>Lights up in the player's accent colour while on (following it as it changes), instead of white.</summary>
+    public bool AccentWhenActive { get; init; }
+
+    // Not there in the visual tests of the window parts.
+    [Resolved(canBeNull: true)]
+    private PlayerTheme theme { get; set; }
+
+    private readonly Bindable<Colour4> accent = new Bindable<Colour4>(PlayerColours.DefaultAccent);
 
     public LineIcon Icon {
         get => icon ?? LineIcon.Minimise;
@@ -112,6 +122,12 @@ public partial class WindowButton : TouchButton
             updateIconRotation(toggle_duration);
         }, true);
         Enabled.BindValueChanged(_ => updateColours(transition_duration));
+
+        if (AccentWhenActive && theme != null) {
+            accent.BindTo(theme.Accent);
+            accent.BindValueChanged(_ => updateColours(PlayerTheme.TRANSITION_DURATION));
+        }
+
         FinishTransforms(true);
     }
 
@@ -142,6 +158,7 @@ public partial class WindowButton : TouchButton
 
         var colour = !enabled ? PlayerColours.Raised
             : active && PositiveWhenActive ? (hovered ? PlayerColours.PositiveHover : PlayerColours.Positive)
+            : active && AccentWhenActive ? (hovered ? PlayerTheme.Highlighted(accent.Value) : accent.Value)
             : active ? (hovered ? PlayerColours.Progress : PlayerColours.TextPrimary)
             : !hovered ? PlayerColours.Inset
             : isDanger ? PlayerColours.Danger
